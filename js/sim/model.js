@@ -13,8 +13,10 @@
  *            and chokes its own supply (Schade and Emanuel 1999).
  *            Over land the wind decays instead (Kaplan and DeMaria 1995).
  *
- * The constants below were fitted to IBTrACS storms from even years and checked on
- * odd years; see migrate/validate_model.mjs. Winds in here are m/s, outside kt.
+ * The equations, α, h, ε and κ follow the paper, which uses a constant χ of 2.2.
+ * Here χ varies with humidity and passes through 2.2 at 60%. The other constants
+ * were fitted to IBTrACS storms from even years and checked on odd years; see
+ * migrate/validate_model.mjs. Winds in here are m/s, outside kt.
  *
  * Deterministic on purpose: the same seed always grows the same storm, so a daily
  * puzzle is fair and a shared link replays exactly.

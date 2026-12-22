@@ -100,6 +100,11 @@ clear. Rotation is slowed down so it can be seen, which the game says. Storms ar
   humidity), so shear and dry air do the most damage together, and with a lag. `α` is ocean
   cooling: a strong or slow storm over a thin warm layer stirs up cold water and weakens
   itself. Over land the wind decays after Kaplan and DeMaria (1995).
+
+  The equations, the ocean term and h, ε and κ are as published. Four things are not: `χ`
+  varies with humidity (it equals the paper's constant, 2.2, at 60%), the exchange
+  coefficient is 1.1 × 10⁻³ rather than 1.2 × 10⁻³, the pack's potential intensity is scaled
+  by 1.3, and shear has a floor of 1.2 m/s. Those were set by the fit described below.
 - **Birthplaces.** Seeds are drawn from climatological hot spots, then thinned with a
   ventilation index (Tang and Emanuel 2012), because real storms form where shear and dry
   air do about a third of the damage they do at a random warm spot.
