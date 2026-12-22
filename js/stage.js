@@ -33,7 +33,7 @@ export class Stage {
     this.goal = { ir: 0, layer: 0, clouds: 1, night: 0, dim: 1 };
     this.wind = false; this.env = null; this.time = 40; this.parts = []; this.onTick = null; this.onTap = null;
     this.drift = 0; this.free = false; this.sizeBoost = null;
-    this._ms = 16; this._bind(); this.resize();
+    this._ms = 16; this._long = 0; this.cap = MAX_DPR; this._bind(); this.resize();
     addEventListener('resize', () => this.resize());
     this._last = performance.now();
     const loop = (t) => { this._raf = requestAnimationFrame(loop); this._tick(t); };
@@ -41,7 +41,7 @@ export class Stage {
   }
 
   resize() {
-    const w = innerWidth, h = innerHeight, d = Math.min(devicePixelRatio || 1, MAX_DPR), di = Math.min(devicePixelRatio || 1, 2);
+    const w = innerWidth, h = innerHeight, d = Math.min(devicePixelRatio || 1, this.cap), di = Math.min(devicePixelRatio || 1, 2);
     this.w = w; this.h = h; this.globe.resize(w, h, d);
     this.ink.width = Math.round(w * di); this.ink.height = Math.round(h * di); this.di = di; this.parts = [];
     this.layout(true);
@@ -145,13 +145,16 @@ export class Stage {
     this._adapt(raw, performance.now() - t0);
   }
 
-  /* Trim cloud resolution when frames run long, restore it when there is room. */
+  /* Keep the frame rate up. First trim the cloud pass, then the canvas itself;
+   * give the clouds back when there is room. One long frame is a hiccup (or a tab
+   * coming back), three in a row is a slow device. */
   _adapt(ms) {
-    if (ms > 250) return;
-    this._ms = lerp(this._ms, ms, 0.06); this._n = (this._n || 0) + 1;
-    if (this._n < 45) return;
+    if (ms > 250) { if (++this._long < 3) return; this._ms = 60; this._n = 45; } else this._ms = lerp(this._ms, ms, 0.08);
+    this._long = 0; this._n = (this._n || 0) + 1;
+    if (this._n < (this._ms > 50 ? 12 : 45)) return;
     const q = this.globe.quality;
-    if (this._ms > 26 && q > 0.36) { this.globe.quality = Math.max(0.36, q * 0.86); this._n = 0; }
+    if (this._ms > 26 && q > 0.36) { this.globe.quality = Math.max(0.36, q * (this._ms > 50 ? 0.7 : 0.86)); this._n = 0; }
+    else if (this._ms > 34 && this.cap > 0.7) { this.cap = Math.max(0.7, this.cap * 0.8); this.globe.resize(this.w, this.h, Math.min(devicePixelRatio || 1, this.cap)); this._n = 0; }
     else if (this._ms < 17.6 && q < 1) { this.globe.quality = Math.min(1, q * 1.05); this._n = 15; }
   }
 
