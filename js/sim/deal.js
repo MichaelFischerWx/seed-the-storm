@@ -1,6 +1,6 @@
 /* deal.js — basins, where storms tend to form, and how a round is dealt. */
-import { bilinear, yearsFor } from './era5.js';
-import { integrate, kt5, RACE_DAYS } from './model.js';
+import { bilinear, yearsFor, loadMonth } from './era5.js';
+import { integrate, ventilation, kt5, RACE_DAYS } from './model.js';
 
 export const MONTHS = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const MON = MONTHS.map((m) => m.slice(0, 3));
@@ -77,6 +77,7 @@ function candidate(r, env, basin) {
   if (lat < a0 || lat > a1 || lon < o0 || lon > o1 || !isWarmOcean(env, lat, lon)) return null;
   return { lat, lon };
 }
+const GENESIS_VENT = 0.16;
 const apart = (a, b) => Math.hypot(a.lat - b.lat, (a.lon - b.lon) * Math.cos((a.lat * Math.PI) / 180));
 
 /* Which year-month and start day. Dates come from what the pack holds, and the
@@ -92,19 +93,39 @@ export const startIndex = (env, dayFrac) => Math.floor(dayFrac * Math.max(1, env
  * is a trap, where the storm starting in the calmest air still loses; any more
  * and the game would teach people to distrust low shear. */
 export function deal(r, env, basin, frac) {
-  for (let t = 0; ; t++) {
+  let best = null, top = 0;
+  for (let t = 0; t < 8; t++) {
     env.start = startIndex(env, t ? r() : frac);
-    const d = tryDeal(r, env, basin, 4);
-    if (d.length === 4 && (Math.max(...d.map((s) => s.peakV)) >= 58 || t > 3)) return d;
-    if (t > 12) throw new Error('no storms could form here');
+    const d = tryDeal(r, env, basin, 4), pk = d.length === 4 ? Math.max(...d.map((s) => s.peakV)) : 0;
+    if (pk > top) { top = pk; best = { d, start: env.start }; }
+    if (top >= 60) break;
   }
+  if (best) env.start = best.start;
+  return { storms: best ? best.d : [], top };
+}
+/* A whole round: date, weather, storms. In a quiet month nothing may grow on any
+ * start day; then try another year rather than ask people to rank four duds. */
+export async function dealRound(r, key, month, onProgress) {
+  const basin = BASINS[key]; let pick = null;
+  for (let t = 0; t < 4; t++) {
+    const d = await drawDate(r, month), env = await loadMonth(d.year, month, onProgress); env.basin = key; env.atlantic = key === 'atl';
+    const { storms, top } = deal(r, env, basin, d.dayFrac);
+    if (storms.length && (!pick || top > pick.top)) pick = { env, storms, top, start: env.start, tries: t };
+    if (pick && pick.top >= 52) break;
+  }
+  if (!pick) throw new Error('no storms could form here');
+  pick.env.start = pick.start; return pick;
 }
 function tryDeal(r, env, basin, n) {
   const tricky = r() < 0.2;
   const pool = [];
   for (let t = 0; t < 900 && pool.length < 26; t++) {
     const c = candidate(r, env, basin); if (!c || pool.some((p) => apart(p.seed, c) < 1.5)) continue;
+    // Real storms are picky about where they form: at their birthplaces, dry air
+    // and shear do about a third of the damage they do at a random warm spot.
+    // Favor such places, but let some doomed ones through.
     const res = integrate(env, c); if (res.track.length < 40) continue;
+    const q = GENESIS_VENT / ventilation(res.track[0]); if (r() > q * q) continue;
     pool.push(res);
   }
   if (pool.length < n) return [];
@@ -115,7 +136,7 @@ function tryDeal(r, env, basin, n) {
     const pk = set.map((s) => kt5(s.peakV)).sort((a, b) => b - a), first = set.map((s) => s.track[0]);
     const win = set.reduce((a, b) => (b.peakV > a.peakV ? b : a));
     const calm = Math.min(...first.map((p) => p.shear)), trap = (win.track[0].shear > calm + 4) === tricky ? 1 : 0;
-    const q = 0.9 * Math.min(1, pk[0] / 115) + 0.7 * Math.min(1, (pk[0] - pk[1]) / 15) + 0.4 * Math.min(1, (pk[1] - pk[3]) / 35) + 0.3 * trap + 0.6 * r();
+    const q = 0.9 * Math.min(1, pk[0] / 115) + 0.7 * Math.min(1, (pk[0] - pk[1]) / 15) + 0.25 * Math.min(1, (pk[1] - pk[3]) / 35) + 0.45 * Math.min(1, pk[2] / 70) + 0.3 * trap + 0.6 * r();
     if (!best || q > best.q) best = { set, q };
   }
   // Label west to east so A..D reads across the map.

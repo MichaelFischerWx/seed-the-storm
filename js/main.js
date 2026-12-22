@@ -8,7 +8,6 @@ import { loadMonth } from './sim/era5.js';
 import { integrate } from './sim/model.js';
 import { BASINS, MONTHS } from './sim/deal.js';
 import { facts, strength, fate } from './sim/story.js';
-import { packEnv, packMpi } from './sim/env.js';
 import { todayUTC, yesterday, rankFor } from './score.js';
 import { $, $$, icon, store, modal, track, toast, esc } from './ui/kit.js';
 
@@ -60,7 +59,7 @@ const app = {
       const env = await loadMonth(q.year, q.month, (k) => { const b = $('.load progress'); if (b) b.value = k; }); env.basin = q.basin; env.atlantic = q.basin === 'atl'; env.start = Math.min(env.nDays - 1, q.day - 1);
       const st = { ...integrate(env, { lat: q.lat, lon: q.lon }), i: 0, letter: 'S', name: 'This storm', mid: 'this storm', look: 0.42 }; if (st.track.length < 6) throw new Error('empty track');
       const g = this.game = new Game(this); Object.assign(g, { mode: 'watch', i: 0, rounds: [0], pick: 0, call: 0, R: { env, storms: [st], F: [facts(st)], basin: B, date: new Date(Date.UTC(q.year, q.month - 1, env.start + 1)) } });
-      s.setEnv(env, packEnv(env, 17), packMpi(env));
+      s.setEnv(env);
       g.race({ done: () => { this.screen('plant'); $('#panel').innerHTML = `<div class="head"><h2>It peaked as a ${esc(strength(st.peakV, B.term))}</h2><p class="sub">${esc(fate(st, facts(st)))} Think you can spot the next one?</p></div><div class="go"><button class="btn rp">Watch again</button><button class="btn primary pl">Play today’s forecast</button></div>`; this.settle(); g.park(st); $('.rp').onclick = () => this.watch(q); $('.pl').onclick = () => this.play('daily'); } });
     } catch (e) { console.error(e); toast('That storm could not be loaded'); this.home(); }
   },
@@ -69,11 +68,12 @@ const rankTitle = (d) => rankFor(d.score, d.rows.length);
 
 function about() {
   modal(`<h2>How it works</h2>
-    <p><b>The weather is real.</b> Winds and wind shear come from the ERA5 reanalysis for a random date between 1991 and 2020, over that month’s ocean potential. The real storms of the day have been smoothed out of the winds. The storms themselves are invented, and so are their names.</p>
-    <p><b>The storms follow physics.</b> Each one drifts with the real steering winds, plus the slight northwest pull every cyclone feels. Its strength follows a simplified LGEM, an intensity model forecasters use in operations: warm water builds a storm, shear and land tear it down.</p>
-    <p><b>The pictures are drawn, not photographed.</b> Your device paints the clouds live from each storm’s strength, shear and surroundings. Shear direction is a typical one for the region, because the data holds only its strength. Rotation is slowed down so you can see it.</p>
+    <p><b>The weather is real.</b> Winds, wind shear and humidity come from the ERA5 reanalysis, day by day, for a random date between 1991 and 2020, over that month’s ocean potential. The real storms of the day have been smoothed out. The storms you see are invented, and so are their names.</p>
+    <p><b>The storms follow physics.</b> Each one drifts with the real steering winds. Its strength comes from FAST, a model by Kerry Emanuel that follows two things: the wind, and how moist the storm’s core is. Warm water powers the wind. Shear lets outside air into the core, and dry air does the most harm. Strong or slow storms also stir up cold water and weaken themselves.</p>
+    <p><b>We checked it.</b> Grown from the birthplaces of 826 real storms it had not been tuned on, the model’s peak winds matched the real ones with a correlation of 0.67. That is good enough to learn from, and not good enough for real decisions.</p>
+    <p><b>The pictures are drawn, not photographed.</b> Your device paints the clouds live from each storm’s strength, shear, moisture and surroundings. Rotation is slowed down so you can see it.</p>
     <h3>Scoring</h3><p>100 points for picking the strongest storm, or part of that for coming close. 50 for its exact peak category, 25 if you are one off. You can double one round per game. Each unused recon flight is worth 15.</p>
-    <h3>Credits</h3><p>Contains modified Copernicus Climate Change Service information (ERA5). Real storm statistics from IBTrACS. Imagery base from NASA Blue Marble and Black Marble. Coastlines from Natural Earth. Intensity model after DeMaria (2009) and Kaplan and DeMaria (1995).</p>`);
+    <h3>Credits</h3><p>Contains modified Copernicus Climate Change Service information (ERA5). Real storm statistics from IBTrACS. Imagery base from NASA Blue Marble and Black Marble. Coastlines from Natural Earth. Upper-ocean climatology from the NOAA UFS replay. Intensity model after Emanuel (2017), with decay over land after Kaplan and DeMaria (1995).</p>`);
 }
 
 function boot() {

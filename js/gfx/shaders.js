@@ -69,7 +69,7 @@ precision highp float; precision highp sampler3D;
 layout(location=0) out vec4 o;      // height 0..1 (≈17 km), opacity, low-cloud opacity, fine texture
 ${VIEW}
 uniform sampler2D uNoise;
-uniform sampler3D uEnv;             // RGB8: u, v, vorticity proxy, shear ; x lon, y lat, z day
+uniform sampler3D uEnv, uAir;       // steering u, v, vorticity ; shear u, v, humidity (x lon, y lat, z day)
 uniform vec4 uEnvT;                 // z coord, has-env, unused, unused
 uniform sampler2D uCoast;
 uniform float uTime, uClouds, uDetail;
@@ -205,14 +205,19 @@ vec4 background(vec3 P, vec2 ll, float X){
     c += wt*(nz(mat2(.8,.6,-.6,.8)*q + 1.3*float(k), .81) - .5);
   }
   float iw = 1./sqrt(ww); a = a*iw + .5; b = b*iw + .5; c = c*iw + .5;
+  // Humidity 3-6 km up, from the same data the storms feel: moist air fills with
+  // cloud and dry air stays clear, so the sky itself is worth reading.
+  float rh = mix(.6, texture(uAir, vec3(uv.x + .5/180., clamp((61. - lat)/62., .02, .98), uEnvT.x)).b*1.02, uEnvT.y*inBand);
+  float wet = smoothstep(.40, .82, rh);
   // Mid-latitude weather rides the troughs (cyclonic vorticity) in the real flow.
   float mid = smoothstep(24., 40., abs(lat));
-  float syn = mid * smoothstep(.50, .74, vort + (a.r-.5)*.42 + (b.b-.5)*.22);
+  float syn = mid * smoothstep(.50, .74, vort + (rh-.55)*.35 + (a.r-.5)*.42 + (b.b-.5)*.22);
   // Deep-tropical convergence zone: scattered clusters near 6-10 N.
   float itcz = exp(-pow((lat - 7.5 - 2.5*sin(ll.x/23.))/4.2, 2.));
+  itcz = mix(itcz, max(itcz*.30, (1. - smoothstep(16., 29., abs(lat)))*.95) * smoothstep(.50, .82, rh), uEnvT.y*inBand);
   float deep = itcz * smoothstep(.62, .84, a.g*.34 + b.g*.38 + c.g*.10 + .13*itcz + (a.r-.5)*1.1 + (vort-.5)*.5);
   float hiO = clamp(max(syn*(.45 + .75*b.b), deep*(.30 + .85*b.r)), 0., 1.);
-  float cirrus = smoothstep(.62, .95, b.b*.7 + a.r*.45) * .30 * (.35 + mid);
+  float cirrus = smoothstep(.62, .95, b.b*.7 + a.r*.45) * .30 * (.35 + mid) * mix(.35, 1.25, wet);
   float H = mix(.60, .60 + .30*b.g*c.g + .10*deep, deep) + syn*.06*(c.r-.5);
   float op = 1. - (1.-hiO)*(1.-cirrus);
   float land = smoothstep(.5, .56, textureLod(uCoast, vec2((ll.x+180.)/360., (90.-lat)/180.), 1.).r);
@@ -255,7 +260,7 @@ precision highp float; precision highp sampler3D;
 out vec4 o;
 ${VIEW}
 uniform sampler2D uCloud, uDay, uNight, uCoast, uNoise, uMpi;
-uniform sampler3D uEnv;
+uniform sampler3D uEnv, uAir;
 uniform vec4 uEnvT;
 uniform vec2 uCloudRes, uCloudOrg; uniform float uCloudScale;
 uniform float uIR, uLayer, uLayerMix, uDim, uGrid, uRound, uFade, uNightAmt, uTime;
@@ -288,13 +293,21 @@ vec3 heatRamp(float v){                           // cold indigo -> hot pale gol
   k = mix(k, vec3(.98,.64,.22), smoothstep(132., 152., v));
   return mix(k, vec3(1.,.94,.66), smoothstep(152., 176., v));
 }
-/* B-spline interpolation (4 taps) so 1-degree data contours as smooth curves. */
-float bic(sampler3D t, vec2 uv, float z, int ch){
-  vec2 n = vec2(360., 61.), p = uv*n - .5, i = floor(p), f = p - i;
+vec3 airRamp(float rh){                           // dry sand -> pale -> moist blue
+  vec3 k = mix(vec3(.50,.25,.10), vec3(.85,.62,.36), smoothstep(20., 40., rh));
+  k = mix(k, vec3(.90,.88,.78), smoothstep(40., 55., rh));
+  k = mix(k, vec3(.38,.68,.76), smoothstep(55., 70., rh));
+  return mix(k, vec3(.05,.33,.56), smoothstep(70., 88., rh));
+}
+/* The air bytes with B-spline interpolation (4 taps), so 2-degree data contours
+ * as smooth curves. Returns shear u, v (m/s) and humidity (%). */
+vec3 air(vec2 ll, float z){
+  vec2 n = vec2(180., 31.), p = vec2((ll.x + 180.)/360. + .5/180., clamp((61. - ll.y)/62., .017, .983))*n - .5, i = floor(p), f = p - i;
   vec2 w0 = (1.-f)*(1.-f)*(1.-f)/6., w3 = f*f*f/6., w1 = (4. - 6.*f*f + 3.*f*f*f)/6., w2 = 1.-w0-w1-w3;
   vec2 g0 = w0+w1, g1 = w2+w3, a = (i - .5 + w1/g0)/n, b = (i + 1.5 + w3/g1)/n;
-  return g0.y*(g0.x*texture(t, vec3(a, z))[ch] + g1.x*texture(t, vec3(b.x, a.y, z))[ch])
-       + g1.y*(g0.x*texture(t, vec3(a.x, b.y, z))[ch] + g1.x*texture(t, vec3(b, z))[ch]);
+  vec3 v = g0.y*(g0.x*texture(uAir, vec3(a, z)).rgb + g1.x*texture(uAir, vec3(b.x, a.y, z)).rgb)
+         + g1.y*(g0.x*texture(uAir, vec3(a.x, b.y, z)).rgb + g1.x*texture(uAir, vec3(b, z)).rgb);
+  return v*255.*vec3(.5,.5,.4) - vec3(64.,64.,0.);
 }
 float iso(float v, float step_, float w){ float f = abs(fract(v/step_ - .5) - .5)*step_; return 1. - smoothstep(0., w, f/max(1e-4, fwidth(v))); }
 
@@ -390,8 +403,11 @@ void main(){
     float band = smoothstep(-.6, 1.2, ll.y)*(1.-smoothstep(58.5, 60., ll.y));
     vec3 lc; float a = .78, val;
     if (uLayer < 1.5){
-      val = bic(uEnv, vec2(eq.x + .5/360., clamp((60.5-ll.y)/61., .008, .992)), uEnvT.x, 3)*60.;
+      val = length(air(ll, uEnvT.x).xy)*1.94384;
       lc = shearRamp(val); lc = mix(lc, vec3(1.), iso(val, 10., 1.3*dpr)*.30*(1.-step(57., val)));
+    } else if (uLayer > 2.5){
+      val = air(ll, uEnvT.x).z;
+      lc = airRamp(val); lc = mix(lc, vec3(1.), iso(val, 20., 1.3*dpr)*.26);
     } else {
       val = texture(uMpi, vec2(eq.x + .5/360., clamp((60.5-ll.y)/61., .008, .992))).r*200.;
       lc = heatRamp(val); lc = mix(lc, vec3(1.), iso(val, 20., 1.3*dpr)*.24*step(8., val)); a *= 1.-land;
@@ -400,7 +416,7 @@ void main(){
     vec3 under = mix(vec3(lum)*.55, vec3(lum), .5);
     vec3 mixd = lc*(.62 + .55*lum) ;
     col = mix(col, mix(under, mixd, a), uLayerMix*band);
-    col = mix(col, mix(vec3(.07,.09,.12), vec3(.16,.18,.20), dot(day, vec3(1.)))+lum*.22, uLayerMix*land*(uLayer < 1.5 ? .55 : .88));
+    col = mix(col, mix(vec3(.07,.09,.12), vec3(.16,.18,.20), dot(day, vec3(1.)))+lum*.22, uLayerMix*land*(uLayer > 1.5 && uLayer < 2.5 ? .88 : .55));
     float shore = 1.-smoothstep(.3, 1.5, abs(cpx)/dpr);
     col = mix(col, vec3(.94,.97,1.), shore*uLayerMix*.65);
   }

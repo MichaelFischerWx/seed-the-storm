@@ -10,7 +10,9 @@
  */
 import { Globe, projector, unproject, project } from './gfx/globe.js';
 import { spinRate, smooth } from './gfx/look.js';
-import { sampleTime } from './sim/era5.js';
+import { steerAt } from './sim/era5.js';
+import { packEnv, packMpi } from './sim/env.js';
+import { RACE_DAYS } from './sim/model.js';
 
 const RAD = Math.PI / 180;
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
@@ -112,9 +114,9 @@ export class Stage {
   zoom(k) { this.trip = null; this.free = true; const m = Math.min(this.frame.w, this.frame.h); this.cam.R = Math.max(m * 0.45, Math.min(m * 9, this.cam.R * k)); this.parts = []; }
 
   // ---- layers & data -------------------------------------------------------
-  setEnv(env, tex, mpi) { this.env = env; this.globe.setEnv(tex); this.globe.setMpi(mpi); this.parts = []; }
-  /* mode: 'sat' | 'ir' | 'shear' | 'ocean' */
-  setMode(mode) { this.mode = mode; this.goal.ir = mode === 'ir' ? 1 : 0; const L = mode === 'shear' ? 1 : mode === 'ocean' ? 2 : 0; if (L) { if (this.goal.layer === 0 || this.view.layerMix < 0.02) this.view.layer = L; } this.goal.layer = L; }
+  setEnv(env) { this.env = env; this.globe.setEnv(packEnv(env, RACE_DAYS + 2)); this.globe.setMpi(packMpi(env)); this.parts = []; }
+  /* mode: 'sat' | 'ir' | 'shear' | 'air' | 'ocean' */
+  setMode(mode) { this.mode = mode; this.goal.ir = mode === 'ir' ? 1 : 0; const L = { shear: 1, ocean: 2, air: 3 }[mode] || 0; if (L) { if (this.goal.layer === 0 || this.view.layerMix < 0.02) this.view.layer = L; } this.goal.layer = L; }
 
   // ---- frame ---------------------------------------------------------------
   _tick(now) {
@@ -186,10 +188,10 @@ export class Stage {
     c.lineWidth = 1.15; c.strokeStyle = dark ? 'rgba(255,255,255,.62)' : 'rgba(214,236,255,.55)';
     for (let i = 0; i < this.parts.length; i++) {
       let p = this.parts[i]; p.age += dt / 16;
-      const u = sampleTime(this.env.steeru, day, p.lat, p.lon), w = sampleTime(this.env.steerv, day, p.lat, p.lon);
-      if (p.age > 110 || u !== u || w !== w || p.lat < 0.5 || p.lat > 59) { this.parts[i] = fresh() || p; this.parts[i].age = 0; continue; }
+      const W = p.age > 110 || p.lat < 0.5 || p.lat > 59 ? null : steerAt(this.env, day, p.lat, p.lon);
+      if (!W) { this.parts[i] = fresh() || p; this.parts[i].age = 0; continue; }
       p.tail.push(p.lon, p.lat); if (p.tail.length > 26) p.tail.splice(0, 2);
-      p.lat += w * step; p.lon = wrap(p.lon + (u * step) / Math.max(0.3, Math.cos(p.lat * RAD)));
+      p.lat += W[1] * step; p.lon = wrap(p.lon + (W[0] * step) / Math.max(0.3, Math.cos(p.lat * RAD)));
       if (this.tracks.length) {
         c.globalAlpha = Math.min(1, p.age / 12, (110 - p.age) / 15); c.beginPath(); let on = false;
         for (let k = 0; k < p.tail.length; k += 4) { pj(p.tail[k], p.tail[k + 1], a); if (a.z < 0.05) continue; on ? c.lineTo(a.x, a.y) : c.moveTo(a.x, a.y); on = true; }
@@ -232,14 +234,14 @@ export class Stage {
 }
 
 /* Visual state of a simulated storm at a (fractional) hour. */
-export function stormAt(s, hr, dir) {
+export function stormAt(s, hr) {
   const T = s.track, last = T.length - 1, h = Math.max(0, Math.min(last, hr)), i = Math.floor(h), w = h - i, a = T[i], b = T[Math.min(last, i + 1)];
   if (!s._pk) { let m = 0; s._pk = T.map((p) => (m = Math.max(m, p.v))); }
-  const v = lerp(a.v, b.v, w), pk = s._pk[i], lf = lerp(a.lf, b.lf, w);
+  const v = lerp(a.v, b.v, w), pk = s._pk[i], lf = lerp(a.lf, b.lf, w), turn = Math.atan2(Math.sin(b.dir - a.dir), Math.cos(b.dir - a.dir));
   const spent = s.end === 'dissipated' || s.end === 'left-basin' || s.end === 'left-map';
   return {
-    lat: lerp(a.lat, b.lat, w), lon: a.lon + wrap(b.lon - a.lon) * w, v, peak: pk, shear: lerp(a.shear, b.shear, w), mpi: lerp(a.mpi, b.mpi, w), lf,
-    decay: Math.max(lf * 0.9, smooth(0.35, 0.85, (pk - v) / pk) * 0.75), dir: dir || 0.12, seed: s.look, done: spent && hr >= last,
+    lat: lerp(a.lat, b.lat, w), lon: a.lon + wrap(b.lon - a.lon) * w, v, peak: pk, shear: lerp(a.shear, b.shear, w), mpi: lerp(a.mpi, b.mpi, w), m: lerp(a.m, b.m, w), lf,
+    decay: Math.max(lf * 0.9, smooth(0.35, 0.85, (pk - v) / pk) * 0.75), dir: a.dir + turn * w, seed: s.look, done: spent && hr >= last,
     life: spent ? 1 - smooth(0, 14, hr - last) : 1,
   };
 }

@@ -1,8 +1,7 @@
 /* game.js — the forecast shift: brief -> race -> debrief, then the summary. */
-import { loadMonth, loadClimo } from './sim/era5.js';
-import { packEnv, packMpi, shearDirection } from './sim/env.js';
-import { integrate, steering, headingAt, kt5, catIndex, RACE_DAYS, landFraction } from './sim/model.js';
-import { BASINS, MONTHS, MON, rng, deal, drawDate, seasonOf, isWarmOcean, grid3 } from './sim/deal.js';
+import { loadClimo } from './sim/era5.js';
+import { integrate, whatIf, headingAt, kt5, catIndex, RACE_DAYS, landFraction } from './sim/model.js';
+import { BASINS, MONTHS, MON, rng, dealRound, seasonOf, isWarmOcean, grid3 } from './sim/deal.js';
 import { facts, fate, whyWinner, events, strength } from './sim/story.js';
 import { stormAt } from './stage.js';
 import { raceChart } from './ui/chart.js';
@@ -10,10 +9,10 @@ import { scoreRound, rankFor, maxScore, dailyRounds, todayUTC, yesterday, RECON,
 import { unlock, earned, noteCard } from './notes.js';
 import * as board from './leaderboard.js';
 import { shareGame, shareStorm } from './share.js';
-import { $, $$, el, esc, icon, STORM, CAT, catChip, catColor, shearColor, heatColor, gradient, shearWord, compass, store, toast, track, plural } from './ui/kit.js';
+import { $, $$, el, esc, icon, STORM, CAT, catChip, catColor, shearColor, airColor, heatColor, gradient, shearWord, airWord, compass, store, toast, track, plural } from './ui/kit.js';
 
 const CALLS = ['TS', '1', '2', '3', '4', '5'];
-const LAYERS = [['sat', 'Satellite'], ['ir', 'Infrared'], ['shear', 'Shear'], ['ocean', 'Ocean']];
+const LAYERS = [['sat', 'Satellite'], ['ir', 'Infrared', 'IR'], ['shear', 'Shear'], ['air', 'Humidity'], ['ocean', 'Ocean']];
 const kts = (v) => `${kt5(v)}<small> kt</small>`;
 
 export class Game {
@@ -44,11 +43,8 @@ export class Game {
     if (!this.prep[i]) {
       const job = { cb: onProgress }; this.prep[i] = job;
       job.p = (async () => {
-        const r = rng(spec.seed), d = await drawDate(r, spec.month), env = await loadMonth(d.year, spec.month, (k) => job.cb && job.cb(k));
-        env.basin = spec.basin; env.atlantic = spec.basin === 'atl';
-        await new Promise((q) => setTimeout(q, 0));
-        const storms = deal(r, env, BASINS[spec.basin], d.dayFrac), F = storms.map(facts);
-        return { env, storms, F, basin: BASINS[spec.basin], date: new Date(Date.UTC(d.year, spec.month - 1, env.start + 1)) };
+        const { env, storms } = await dealRound(rng(spec.seed), spec.basin, spec.month, (k) => job.cb && job.cb(k));
+        return { env, storms, F: storms.map(facts), basin: BASINS[spec.basin], date: new Date(Date.UTC(env.year, env.month - 1, env.start + 1)) };
       })();
       job.p.catch(() => { delete this.prep[i]; });
     }
@@ -67,7 +63,7 @@ export class Game {
       await new Promise((r) => setTimeout(r, Math.max(0, 900 - (performance.now() - t0))));
       if (this.over) return;
       this.R = R; delete this.prep[this.i];
-      stage.setEnv(R.env, packEnv(R.env, RACE_DAYS + 2), packMpi(R.env)); this.brief();
+      stage.setEnv(R.env); this.brief();
     } catch (e) {
       console.error(e); if (this.over) return;
       $('#panel').innerHTML = `<div class="load"><h2>The data did not load</h2><p class="sub">Check your connection and try again. Your score is safe.</p><button class="btn primary">Try again</button></div>`;
@@ -86,17 +82,18 @@ export class Game {
   // ---- layer switcher, legend, outlook --------------------------------------
   tools({ outlook = false } = {}) {
     const { stage } = this, t = $('#tools');
-    t.innerHTML = `<div class="seg" role="radiogroup" aria-label="Map layer">${LAYERS.map(([k, n]) => `<button role="radio" data-l="${k}">${n}</button>`).join('')}</div>
+    t.innerHTML = `<div class="seg" role="radiogroup" aria-label="Map layer">${LAYERS.map(([k, n, sm]) => `<button role="radio" data-l="${k}" aria-label="${n}">${sm ? `<span class="lg">${n}</span><span class="sm">${sm}</span>` : n}</button>`).join('')}</div>
       <button class="tog" id="wind" aria-pressed="false">${icon('wind')}<span>Winds</span></button>
       <div class="legend" hidden></div>
       ${outlook ? `<label class="out"><span>Now</span><input type="range" min="0" max="7" step="1" value="0" aria-label="Forecast day for the map"><output>Now</output></label>` : ''}`;
     // The legend takes room from the map on phones, so re-aim when it comes and goes.
     const fit = () => { const h = stage.frame.h; this.app.settle(); if (Math.abs(h - stage.frame.h) > 4 && stage.aim && !stage.free && !stage.trip) stage.fly(stage.aim, 350); };
     const paint = () => {
-      const m = stage.mode || 'sat', o = $('.out', t); if (o) o.hidden = m !== 'shear' && m !== 'ocean' && !stage.wind; $$('[data-l]', t).forEach((b) => b.setAttribute('aria-checked', b.dataset.l === m));
+      const m = stage.mode || 'sat', o = $('.out', t); if (o) o.hidden = m !== 'shear' && m !== 'air' && !stage.wind; $$('[data-l]', t).forEach((b) => b.setAttribute('aria-checked', b.dataset.l === m));
       $('#wind').setAttribute('aria-pressed', stage.wind);
       const L = $('.legend', t); L.hidden = m === 'sat'; queueMicrotask(fit);
       L.innerHTML = m === 'shear' ? `<b>Wind shear</b><i style="background:${gradient(shearColor, 0, 46)}"></i><span><em>0 kt, helps storms</em><em>45+, kills them</em></span>`
+        : m === 'air' ? `<b>Humidity, 4 km up</b><i style="background:${gradient(airColor, 20, 88)}"></i><span><em>20%, too dry</em><em>90%, ideal</em></span>`
         : m === 'ocean' ? `<b>Strongest storm possible</b><i style="background:${gradient(heatColor, 40, 176)}"></i><span><em>40 kt</em><em>Cat 3</em><em>175 kt</em></span>`
           : m === 'ir' ? `<b>Cloud-top temperature</b><i style="background:linear-gradient(90deg,#1c1c1c,#ccc 48%,#1a80db 50%,#0d2b8c 58%,#0f9e47 65%,#f5e629 74%,#ed2914 83%,#33050a 90%,#eee)"></i><span><em>warm sea</em><em>−80 °C, tallest storms</em></span>` : '';
     };
@@ -107,7 +104,7 @@ export class Game {
   }
   stamp(d, names = MONTHS) { const s = $('#stamp'); if (s) s.textContent = `${d.getUTCDate()} ${names[d.getUTCMonth() + 1]} ${d.getUTCFullYear()}`; }
   poses(hr, storms = this.R.storms) {
-    const { env } = this.R; return storms.map((s, k) => { const p = stormAt(s, hr), day = env.start + hr / 24, old = this.stage.storms[k]; return { ...p, dir: shearDirection(env, day, p.lat, p.lon, steering(env, day, p.lat, p.lon)), clock: old && old.seed === s.look ? old.clock : s.look * 40 }; });
+    return storms.map((s, k) => { const old = this.stage.storms[k]; return { ...stormAt(s, hr), clock: old && old.seed === s.look ? old.clock : s.look * 40 }; });
   }
   marks(storms = this.R.storms) {
     this.mk = storms.map((s, i) => { const e = el(`<button class="mk" style="--c:${STORM[s.i]}" aria-label="${esc(s.name)}"><span class="badge">${s.letter}</span><span class="nm">${esc(s.name)}</span><span class="bub"></span></button>`); return { el: e, name: $('.nm', e), lat: s.track[0].lat, lon: s.track[0].lon, i }; });
@@ -121,9 +118,9 @@ export class Game {
     const now = storms.map((s) => ({ p: s.track[2], h: headingAt(env, env.start, s.seed.lat, s.seed.lon) }));
     $('#panel').innerHTML = `
       <div class="head"><h2>Which storm will grow the strongest?</h2><p class="sub"><span id="stamp"></span>. <span class="lg">Real weather, invented storms. </span>The race runs up to 15 days.</p></div>
-      <div class="storms" role="radiogroup" aria-label="Pick a storm"><div class="cols" aria-hidden="true"><span></span><span>Shear</span><span>Ocean limit</span><span>Moving</span></div>
+      <div class="storms" role="radiogroup" aria-label="Pick a storm"><div class="cols" aria-hidden="true"><span></span><span>Shear</span><span>Humidity</span><span>Ocean limit</span><span>Moving</span></div>
         ${storms.map((s, i) => `<button role="radio" aria-checked="false" class="storm" data-i="${i}" style="--c:${STORM[i]}"><span class="who"><span class="badge">${s.letter}</span><b>${esc(s.name)}</b></span>
-          <span class="m"><i style="background:${shearColor(now[i].p.shear)}"></i>${Math.round(now[i].p.shear)} kt</span><span class="m"><i style="background:${heatColor(now[i].p.mpi)}"></i>${Math.round(now[i].p.mpi / 5) * 5} kt</span><span class="m">${compass(now[i].h.dir)} ${Math.round(now[i].h.kt)} kt</span></button>`).join('')}</div>
+          <span class="m"><i style="background:${shearColor(now[i].p.shear)}"></i>${Math.round(now[i].p.shear)} kt</span><span class="m"><i style="background:${airColor(now[i].p.rh)}"></i>${Math.round(now[i].p.rh)}%</span><span class="m"><i style="background:${heatColor(now[i].p.mpi)}"></i>${Math.round(now[i].p.mpi / 5) * 5} kt</span><span class="m">${compass(now[i].h.dir)} ${Math.round(now[i].h.kt)} kt</span></button>`).join('')}</div>
       <button class="btn recon" disabled>${icon('plane')}<span></span></button>
       <fieldset class="call" disabled><legend>How strong will it get?</legend><div role="radiogroup" aria-label="Peak category">${CALLS.map((c, k) => `<button role="radio" aria-checked="false" data-c="${k + 1}" style="--k:${CAT[k + 1]}">${c}</button>`).join('')}</div></fieldset>
       <div class="go">${this.double ? `<button class="tog dbl" aria-pressed="false" title="Double this round's points. One use per game.">${icon('star')}<span>Double points</span></button>` : ''}<button class="btn primary lock" disabled>Pick a storm</button></div>`;
@@ -148,7 +145,7 @@ export class Game {
     $('.lock').onclick = () => this.race();
     arrows($('.storms')); arrows($('.call'));
     stage.onTick = (dt) => { stage.view.day += (this.dayTo - stage.view.day) * (1 - Math.exp(-dt / 220)); };
-    ui(); if (this.i === 0 && !store.get().tipped) { store.set({ tipped: 1 }); toast('Try the Shear and Ocean layers before you decide', 4200); }
+    ui(); if (this.i === 0 && !store.get().tipped) { store.set({ tipped: 1 }); toast('Try the Shear, Humidity and Ocean layers before you decide', 4200); }
   }
 
   // ---- 2. the race -----------------------------------------------------------
@@ -208,14 +205,15 @@ export class Game {
       <div class="pickers" role="tablist" aria-label="Storm to inspect">${storms.map((s, i) => `<button role="tab" data-i="${i}" style="--c:${STORM[i]}"><span class="badge">${s.letter}</span><b>${kt5(s.peakV)}</b></button>`).join('')}</div>
       <div class="chart"></div>
       <div class="why"><h3>Why ${esc(w.name)}?</h3><p>${esc(whyWinner(w, storms))} ${esc(fate(w, F[S.winner]))}</p>${S.hit ? '' : `<h3>What happened to ${esc(mine.name)}?</h3><p>${esc(fate(mine, F[this.pick]))} It peaked as a ${strength(mine.peakV, term)}, and you called ${this.call === 1 ? 'a tropical storm' : `Category ${this.call - 1}`}.</p>`}<p class="climo"></p></div>
+      <div class="what"></div>
       ${fresh.length ? `<h3 class="nh">New field note${fresh.length > 1 ? 's' : ''}</h3>${fresh.slice(0, 2).map((n) => noteCard(stage, n, true)).join('')}${fresh.length > 2 ? '' : ''}` : ''}
-      <details><summary>Compare the numbers</summary><table><thead><tr><th>Storm</th><th>Peak</th><th>Avg shear</th><th>Ocean limit</th><th>ACE</th></tr></thead><tbody>${storms.map((s, i) => `<tr><th><span class="badge" style="--c:${STORM[i]}">${s.letter}</span> ${esc(s.name)}</th><td>${kt5(s.peakV)} kt</td><td>${Math.round(F[i].upShear)} kt</td><td>${Math.round(F[i].upMpi)} kt</td><td>${s.ace.toFixed(1)}</td></tr>`).join('')}</tbody></table><p class="sub">Shear and ocean limit are averages from the start to each storm's peak. ACE sums the energy of a storm's whole life.</p></details>
+      <details><summary>Compare the numbers</summary><table><thead><tr><th>Storm</th><th>Peak</th><th>Shear</th><th>Humidity</th><th>Ocean</th><th>ACE</th></tr></thead><tbody>${storms.map((s, i) => `<tr><th><span class="badge" style="--c:${STORM[i]}">${s.letter}</span> ${esc(s.name)}</th><td>${kt5(s.peakV)} kt</td><td>${Math.round(F[i].upShear)} kt</td><td>${Math.round(F[i].upRh)}%</td><td>${Math.round(F[i].upMpi)} kt</td><td>${s.ace.toFixed(1)}</td></tr>`).join('')}</tbody></table><p class="sub">Shear, humidity and ocean limit are averages from the start to each storm's peak. ACE sums the energy of a storm's whole life.</p></details>
       <button class="btn plant">${icon('aim')}Plant your own storm in this weather</button></div>
       <div class="go">${last ? '' : `<button class="btn icon-btn sh" aria-label="Share this storm">${icon('share')}</button>`}<button class="btn primary nx">${last ? 'See your final score' : 'Next round'}</button></div>`;
     this.tools(); stage.interactive = true; stage.windows = [{ el: $('.hero .win'), storm: () => (stage.storms[this.sel] && stage.storms[this.sel].life > 0.02 ? stage.storms[this.sel] : { ...stage.storms[this.sel] }), ax: 0.36, ay: 0.5, fit: 1.3, span: 11, round: 18 }];
     this.marks(); this.sel = S.winner; this.hrTo = w.peakHr; let hr = stage.view.day * 24;
     const chart = raceChart($('.chart'), storms, { sel: this.sel, hr: this.hrTo, onScrub: (h) => { this.hrTo = h; } }); this.chart = chart;
-    const pickTab = (i) => { this.sel = i; this.hrTo = storms[i].peakHr; $$('.pickers button').forEach((b, k) => b.setAttribute('aria-selected', k === i)); chart.select(i, this.hrTo); this.mk.forEach((m, k) => m.el.classList.toggle('on', k === i)); if (innerWidth < 900) aim([storms[i]]); };
+    const pickTab = (i) => { this.sel = i; this.hrTo = storms[i].peakHr; $$('.pickers button').forEach((b, k) => b.setAttribute('aria-selected', k === i)); chart.select(i, this.hrTo); replays(env, storms[i]); this.mk.forEach((m, k) => m.el.classList.toggle('on', k === i)); if (innerWidth < 900) aim([storms[i]]); };
     const aim = (list) => stage.fly({ points: list.flatMap((s) => s.track.filter((_, k) => k % 24 === 0 && k <= Math.max(s.peakHr + 72, 120)).flatMap((p) => [{ lat: p.lat + 3, lon: p.lon + 4 }, { lat: p.lat - 3, lon: p.lon - 4 }])), pad: 14, max: innerWidth < 900 ? 9 : 20 }, 1100);
     $$('.pickers button').forEach((b) => { b.onclick = () => pickTab(+b.dataset.i); }); this.mk.forEach((m) => { m.el.onclick = () => pickTab(m.i); }); arrows($('.pickers'));
     app.settle(); pickTab(S.winner);
@@ -247,7 +245,7 @@ export class Game {
       const [a, b, c, d] = basin.box; if (q.lat < a - 3 || q.lat > b + 3 || q.lon < c - 5 || q.lon > d + 5) return toast(`Stay inside the ${basin.name}`);
       if (!isWarmOcean(env, q.lat, q.lon) || landFraction(env, q.lat, q.lon) > 0.4) return toast('It needs warm, open ocean');
       seed = { lat: grid3(q.lat), lon: grid3(q.lon) }; const s = { ...integrate(env, seed), i: 0, letter: 'Y', name: 'Your storm', mid: 'your storm', look: 0.42 }; if (s.track.length < 12) { seed = null; return toast('No storm can form there. Try somewhere else'); }
-      this.mine = s; stage.storms = this.poses(0, [s]); this.marks([s]); const p = s.track[0]; $('.spot').innerHTML = `Shear ${Math.round(p.shear)} kt (${shearWord(p.shear)}). The ocean here can support ${Math.round(p.mpi / 5) * 5} kt.`; const g = $('.gr'); g.disabled = false; g.textContent = 'Let it grow';
+      this.mine = s; stage.storms = this.poses(0, [s]); this.marks([s]); const p = s.track[0]; $('.spot').innerHTML = `Shear ${Math.round(p.shear)} kt (${shearWord(p.shear)}), humidity ${Math.round(p.rh)}% (${airWord(p.rh)}). The ocean here can support ${Math.round(p.mpi / 5) * 5} kt.`; const g = $('.gr'); g.disabled = false; g.textContent = 'Let it grow';
     };
     stage.onTap = place;
     const restore = () => { stage.onTap = null; Object.assign(R, { storms: keep.storms, F: keep.F }); this.pick = keep.pick; this.call = keep.call; };
@@ -288,6 +286,12 @@ export class Game {
 /* Left/right/up/down move between radios and tabs, as people expect. */
 function arrows(box) {
   if (!box) return; box.onkeydown = (e) => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return; const b = $$('button', box), i = b.indexOf(document.activeElement); if (i < 0) return; e.preventDefault(); const t = b[(i + d + b.length) % b.length]; t.focus(); t.click(); };
+}
+/* The same storm on the same path with one thing changed at a time. */
+function replays(env, s) {
+  const box = $('.what'); if (!box) return; const w = s._if || (s._if = whatIf(env, s)), was = kt5(s.peakV), W = (v) => `${(Math.min(185, v) / 185) * 100}%`;
+  const row = (t, v) => `<li><span>${t}</span><i><u style="width:${W(kt5(v))};background:${catColor(v)}"></u><q style="left:${W(was)}"></q></i><b>${kt5(v)} kt</b></li>`;
+  box.innerHTML = `<h3>What if?</h3><p class="sub">${esc(s.name)} again on the same path, with one thing changed.</p><ul>${row('As it happened', s.peakV)}${row('With calm winds aloft', Math.max(w.calm, s.peakV))}${row('In moist air all the way', Math.max(w.moist, s.peakV))}${row('If it never stirred up cold water', Math.max(w.noWake, s.peakV))}</ul>`;
 }
 const callPos = (c) => ([0, 49, 73, 89, 104, 125, 148][c] / 165) * 100;
 

@@ -19,7 +19,9 @@ const ramp = (stops) => (v) => { let k = stops[0][1]; for (let i = 1; i < stops.
 /* The same ramps the globe paints with, for legends and ribbons. */
 export const shearColor = ramp([[0, [0.02, 0.55, 0.56]], [10, [0.16, 0.7, 0.62]], [20, [0.86, 0.84, 0.72]], [30, [0.95, 0.45, 0.36]], [46, [0.62, 0.07, 0.35]]]);
 export const heatColor = ramp([[30, [0.08, 0.09, 0.3]], [75, [0.25, 0.14, 0.47]], [108, [0.62, 0.15, 0.45]], [132, [0.9, 0.33, 0.26]], [152, [0.98, 0.64, 0.22]], [176, [1, 0.94, 0.66]]]);
+export const airColor = ramp([[20, [0.5, 0.25, 0.1]], [40, [0.85, 0.62, 0.36]], [55, [0.9, 0.88, 0.78]], [70, [0.38, 0.68, 0.76]], [88, [0.05, 0.33, 0.56]]]);
 export const gradient = (f, a, b) => `linear-gradient(90deg,${Array.from({ length: 13 }, (_, i) => f(a + ((b - a) * i) / 12)).join(',')})`;
+export const airWord = (rh) => (rh < 42 ? 'very dry' : rh < 55 ? 'dry' : rh < 68 ? 'fairly moist' : 'moist');
 export const shearWord = (kt) => (kt < 12 ? 'calm' : kt < 22 ? 'moderate' : kt < 30 ? 'strong' : 'hostile');
 const PT = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 export const compass = (d) => PT[Math.round(d / 22.5) % 16];

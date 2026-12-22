@@ -7,6 +7,10 @@ export const NOTES = [
     b: 'A hurricane is a heat engine. Seawater evaporates into the wind, condenses into cloud, and releases the heat that drives the storm. The rule of thumb is water of about 26.5 °C (80 °F) or warmer, and a deep layer of it, because the storm stirs up whatever lies beneath.' },
   { id: 'shear', t: 'Shear tilts storms apart', how: 'See a storm run into strong shear', look: { v: 60, shear: 34 },
     b: 'Wind shear is the change in wind between the lower and upper atmosphere. It tips the storm over, lets in dry air, and shoves the thunderstorms to one side, usually downwind of the shear and to its left. On satellite, the low-level swirl can end up out in the open, with its clouds off to the side.' },
+  { id: 'dry', t: 'Dry air gets in the cracks', how: 'See a storm run into dry air', look: { v: 55, shear: 18, m: 0.22 },
+    b: 'Thunderstorms need moist air several kilometers up. When dry air, often from the Sahara or behind a front, reaches the core, rain falls into it and evaporates, and the chilled air sinks and smothers new storms. A strong, upright storm can wall dry air out. Shear is what lets it in, so the two do the most damage together.' },
+  { id: 'wake', t: 'Storms cool their own water', how: 'See a hurricane churn up cold water', look: { v: 100, shear: 7 },
+    b: 'A hurricane’s winds stir the sea and mix cold water up from below, often cooling the surface by several degrees. A fast storm outruns that cold wake. A slow one sits in it. What matters is how deep the warm layer goes, which is why the deep, warm Caribbean can feed storms that the thin warm layer off Mexico cannot.' },
   { id: 'ri', t: 'Rapid intensification', how: 'See a storm gain 30 kt in a day', look: { v: 120, shear: 5 },
     b: 'Forecasters call it rapid intensification when peak winds climb at least 30 kt (35 mph) in 24 hours. It takes warm water, low shear and moist air together, and it remains one of the hardest things to predict, because so much depends on small features in the storm’s core.' },
   { id: 'eye', t: 'Reading the eye', how: 'See a storm reach Category 3', look: { v: 135, shear: 4 },
@@ -18,7 +22,7 @@ export const NOTES = [
   { id: 'curve', t: 'The great turn north', how: 'See a storm curve back to the east', look: { v: 85, shear: 20, lat: 37 },
     b: 'Tropical storms usually ride the trade winds west along the south side of the subtropical high. Where that high weakens or ends, they bend north, then get caught by the mid-latitude westerlies and swept back east. The timing of that turn often decides who gets hit.' },
   { id: 'cool', t: 'Cold water, quiet end', how: 'See a storm drift over cool water', look: { v: 50, shear: 16, decay: 0.5 },
-    b: 'Away from the tropics the fuel runs out. Over cool water a storm’s thunderstorms collapse and its cloud tops warm, even with little shear. Storms also cool the sea beneath them by mixing it, so one that stalls can sap its own supply, and the next storm’s too.' },
+    b: 'Away from the tropics the fuel runs out. Over cool water a storm’s thunderstorms collapse and its cloud tops warm, even with little shear. Many then turn into ordinary mid-latitude storms, which draw their energy from contrasts between warm and cold air instead.' },
   { id: 'cat5', t: 'The rarest storms', how: 'See a Category 5', look: { v: 155, shear: 3 },
     b: 'Category 5 means sustained winds of at least 137 kt (157 mph). Only a small fraction of tropical storms ever get there. Everything has to line up: very warm water, almost no shear, moist air, and enough days before land gets in the way.' },
   { id: 'ace', t: 'Strongest is not longest', how: 'See a weaker storm produce the most energy', look: { v: 80, shear: 12 },
@@ -39,6 +43,8 @@ export function unlock(ids, max = 9) {
 export function earned(storms, F, env) {
   const ids = ['fuel'], any = (f) => storms.some((s, i) => f(s, F[i]));
   if (any((s, f) => f.shearHr > 0 && s.track[f.shearHr].v >= 34)) ids.push('shear');
+  if (any((s, f) => f.dryHr > 0 && s.track[f.dryHr].v >= 34)) ids.push('dry');
+  if (any((s, f) => f.wakeHr > 0)) ids.push('wake');
   if (any((s, f) => f.ri >= 30)) ids.push('ri');
   if (any((s, f) => f.cat >= 4)) ids.push('eye');
   if (any((s, f) => f.ceiling >= 0.85)) ids.push('limit');

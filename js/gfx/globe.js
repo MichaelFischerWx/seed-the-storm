@@ -101,7 +101,9 @@ export class Globe {
     const one = (c) => { const t = this._tex(gl.TEXTURE_2D, gl.LINEAR, gl.LINEAR, gl.REPEAT, gl.CLAMP_TO_EDGE); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, c); return t; };
     this.tDay = one(px(18, 34, 62)); this.tNight = one(px(0, 0, 0)); this.tCoast = one(px(0, 0, 0)); this.tMpi = one(px(110, 0, 0));
     this.tEnv = this._tex(gl.TEXTURE_3D, gl.LINEAR, gl.LINEAR, gl.REPEAT, gl.CLAMP_TO_EDGE);
-    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 128, 60]));
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 128, 0]));
+    this.tAir = this._tex(gl.TEXTURE_3D, gl.LINEAR, gl.LINEAR, gl.REPEAT, gl.CLAMP_TO_EDGE);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([134, 128, 150, 0]));
     this.envDays = 0; this.fbo = null; this.fw = this.fh = 0;
   }
 
@@ -134,11 +136,12 @@ export class Globe {
     return Promise.all([up('tDay', 'rgb', 'day.webp', true), up('tCoast', 'r', 'coast.png', true), up('tNight', 'r', 'night.webp', true)]);
   }
 
-  /* env: { nx, ny, days, data: Uint8Array RGBA } built by sim/env.js */
+  /* env: { nx, ny, days, data: RGBA bytes, air: { nx, ny, data } } built by sim/env.js */
   setEnv(env) {
     const gl = this.gl; this._env = env;
     gl.bindTexture(gl.TEXTURE_3D, this.tEnv); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, env.nx, env.ny, env.days, 0, gl.RGBA, gl.UNSIGNED_BYTE, env.data);
+    gl.bindTexture(gl.TEXTURE_3D, this.tAir); gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, env.air.nx, env.air.ny, env.days, 0, gl.RGBA, gl.UNSIGNED_BYTE, env.air.data);
     this.envDays = env.days;
   }
   setMpi(m) {
@@ -171,7 +174,7 @@ export class Globe {
     let { p, u } = this.pCloud; gl.useProgram(p); gl.disable(gl.BLEND);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo); gl.viewport(0, 0, cw, ch);
     gl.uniform4f(u.uView, vx * q, vy * q, R * q, d * q); gl.uniformMatrix3fv(u.uRot, false, M); gl.uniform2f(u.uOrg, 0, 0);
-    bind(0, gl.TEXTURE_2D, this.tNoise, u.uNoise); bind(1, gl.TEXTURE_3D, this.tEnv, u.uEnv); bind(2, gl.TEXTURE_2D, this.tCoast, u.uCoast);
+    bind(0, gl.TEXTURE_2D, this.tNoise, u.uNoise); bind(1, gl.TEXTURE_3D, this.tEnv, u.uEnv); bind(2, gl.TEXTURE_2D, this.tCoast, u.uCoast); bind(7, gl.TEXTURE_3D, this.tAir, u.uAir);
     gl.uniform4f(u.uEnvT, day, this.envDays ? 1 : 0, 0, 0); gl.uniform1f(u.uTime, time); gl.uniform1f(u.uClouds, (o.clouds == null ? 1 : o.clouds) * (1 - 0.92 * (o.layer ? o.layerMix || 0 : 0)));
     const ss = (o.storms || []).filter((s) => { const P = basis(s.lon, s.lat); s._b = P; return (s.life == null || s.life > 0.004) && dot(P.o, B.o) > -0.2; }).slice(0, MAX_STORMS);
     gl.uniform1i(u.uCount, ss.length);
@@ -192,7 +195,7 @@ export class Globe {
     gl.enable(gl.SCISSOR_TEST); gl.scissor(X, Y, W, Hh);
     if (o.round) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); }
     gl.uniform4f(u.uView, vx, vy, R, d); gl.uniformMatrix3fv(u.uRot, false, M); gl.uniform2f(u.uOrg, X, Y);
-    bind(0, gl.TEXTURE_2D, this.tNoise, u.uNoise); bind(1, gl.TEXTURE_3D, this.tEnv, u.uEnv); bind(2, gl.TEXTURE_2D, this.tCoast, u.uCoast);
+    bind(0, gl.TEXTURE_2D, this.tNoise, u.uNoise); bind(1, gl.TEXTURE_3D, this.tEnv, u.uEnv); bind(2, gl.TEXTURE_2D, this.tCoast, u.uCoast); bind(7, gl.TEXTURE_3D, this.tAir, u.uAir);
     bind(3, gl.TEXTURE_2D, this.tCloud, u.uCloud); bind(4, gl.TEXTURE_2D, this.tDay, u.uDay); bind(5, gl.TEXTURE_2D, this.tNight, u.uNight); bind(6, gl.TEXTURE_2D, this.tMpi, u.uMpi);
     gl.uniform4f(u.uEnvT, day, this.envDays ? 1 : 0, 0, 0);
     gl.uniform2f(u.uCloudRes, cw, ch); gl.uniform2f(u.uCloudOrg, 0, 0); gl.uniform1f(u.uCloudScale, q);

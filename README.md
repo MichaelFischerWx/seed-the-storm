@@ -1,7 +1,7 @@
 # Seed the Storm
 
 A forecasting game about tropical cyclones. Four young storms are placed on a real
-ocean, on a real date. You read the wind shear and the ocean, pick the one that will
+ocean, on a real date. You read the wind shear, the humidity and the ocean, pick the one that will
 get the strongest, and call its peak category. Then you watch all four grow or fall
 apart, and find out why.
 
@@ -9,20 +9,21 @@ Play it at <https://michaelfischerwx.github.io/seed-the-storm/>.
 
 ## How a round works
 
-1. **Read the weather.** Satellite, infrared, wind shear and ocean potential layers,
-   steering winds, and a slider that runs the shear forward up to seven days. Three
+1. **Read the weather.** Satellite, infrared, wind shear, humidity and ocean potential
+   layers, steering winds, and a slider that runs the weather forward up to seven days. Three
    recon flights per game show one storm's next five days.
 2. **Make the call.** Pick a storm and its peak category. Double one round per game.
 3. **Watch the race.** Up to 15 days, with a live close-up of each storm.
-4. **Debrief.** Wind speed for all four on one chart, with the shear, ocean and land
-   the selected storm was crossing drawn underneath. Drag it and the globe follows.
-   Then a plain explanation built from the storm's own numbers, a comparison with the
+4. **Debrief.** Wind speed for all four on one chart, with the shear, humidity,
+   ocean and land the selected storm was crossing drawn underneath. Drag it and the globe
+   follows. Then a plain explanation built from the storm's own numbers, a **What if?** that
+   regrows the storm with calm winds, moist air or no cold wake, a comparison with the
    real storms of that month, and the chance to plant your own storm in the same weather.
 
 Ways to play: a **daily** forecast (3 rounds, the same for everyone, new at 00 UTC), a
 **season** in the Atlantic, East Pacific, West Pacific or North Indian (6 rounds), or a
-**world tour**. The **Storm Lab** is one storm and three sliders, for learning what
-matters before you play. **Field notes** are short lessons that unlock when you see the
+**world tour**. The **Storm Lab** is one storm, five sliders and six experiments,
+for learning what matters before you play. **Field notes** are short lessons that unlock when you see the
 thing happen.
 
 | Scoring | Points |
@@ -54,10 +55,11 @@ It needs WebGL 2 and `DecompressionStream`: Chrome or Edge 80+, Firefox 113+, Sa
 | `js/lab.js`, `js/notes.js` | Storm Lab, field notes |
 | `js/stage.js` | Camera, map gestures, tracks, wind particles, live storm windows |
 | `js/gfx/shaders.js` | The clouds, lighting, infrared and data layers (GLSL) |
-| `js/gfx/look.js` | Turns intensity, shear and decay into a storm's appearance |
+| `js/gfx/look.js` | Turns intensity, shear, core moisture and decay into a storm's appearance |
 | `js/gfx/globe.js` | WebGL plumbing: textures, passes, viewports, snapshots |
 | `js/sim/era5.js` | Loads and samples the data pack |
 | `js/sim/model.js` | Track and intensity model |
+| `js/sim/env.js` | Packs the weather for the GPU |
 | `js/sim/deal.js` | Basins, seasons, and choosing four storms worth arguing about |
 | `js/sim/story.js` | Explains a finished storm in words, from its numbers |
 | `js/score.js`, `js/share.js`, `js/leaderboard.js` | Points, links and picture cards, optional global board |
@@ -75,41 +77,76 @@ infrared view. The storm's structure follows its state, loosely after the Dvorak
 
 - **Weak:** ragged convection and curved bands. **Hurricane:** a dense overcast and a
   forming eye. **Major:** a clear, round eye in cold, smooth cloud.
-- **Shear** pushes the overcast downshear-left and exposes the center.
+- **Shear** pushes the overcast downshear-left and exposes the center, using the real shear
+  direction at the storm. A **dried-out core** loses cloud and symmetry.
 - **Land and cool water** warm the cloud tops and thin the storm. Poleward storms stretch out.
 
-Two simplifications, both stated in the game: rotation is slowed down, and the shear
-*direction* is a regional climatology, because the data pack stores only its magnitude.
-Storms are enlarged on the map (not in the close-ups) so they can be read.
+The clouds between the storms follow the data too: moist air fills in and dry air stays
+clear. Rotation is slowed down so it can be seen, which the game says. Storms are enlarged on the map (not in the close-ups) so they can be read.
 
 ## Physics
 
-- **Track.** Beta-and-advection: 0.75·V850 + 0.25·V200 steering plus about 2 m/s of beta
-  drift. RK4, hourly.
-- **Intensity.** LGEM (DeMaria 2009, *MWR* 137, 68–82): `dV/dt = κV − βV(V/Vmpi)^n` over
-  water with β = 1/24 h⁻¹ and n = 2.5, and Kaplan–DeMaria decay over land. κ depends on
-  shear alone, falling to zero near 29 kt. The pack has no instability field, so the
-  published shear–convection terms are left out.
-- **Deterministic.** The same date and place always grow the same storm, so the daily is
-  fair and a shared link replays exactly.
-- **Not modeled:** ocean cooling by the storm, dry air, eyewall cycles, trough
-  interaction, storm-to-storm effects. This is a teaching game, not guidance.
+- **Track.** Beta-and-advection. The storm rides 0.81·V850 + 0.19·V200 plus 1.17 m/s of beta
+  drift toward 280°. Midpoint steps of 3 hours, on daily winds.
+- **Intensity.** FAST (Emanuel 2017, *Nat. Hazards* 88, 779–796), two coupled equations for
+  the wind `V` and the moisture of the storm's core `m`, stepped hourly:
 
-The Storm Lab uses the same intensity equation with an empirical potential intensity from
-sea temperature (DeMaria and Kaplan 1994).
+  ```
+  dV/dt = Ck/2h · [ αβ·Vp²·m³ − (1 − γm³)·V² ]
+  dm/dt = Ck/2h · [ (1 − m)·V − χ·S·m ]
+  ```
+
+  Shear `S` lets outside air into the core and `χ` grows as that air gets drier (600 hPa
+  humidity), so shear and dry air do the most damage together, and with a lag. `α` is ocean
+  cooling: a strong or slow storm over a thin warm layer stirs up cold water and weakens
+  itself. Over land the wind decays after Kaplan and DeMaria (1995).
+- **Birthplaces.** Seeds are drawn from climatological hot spots, then thinned with a
+  ventilation index (Tang and Emanuel 2012), because real storms form where shear and dry
+  air do about a third of the damage they do at a random warm spot.
+- **Deterministic.** The same date and place always grow the same storm, so the daily is
+  fair and a shared link replays exactly. A storm takes under 1 ms.
+- **Not modeled:** eyewall cycles, trough interaction, changes in size, storm-to-storm
+  effects, and the storm's strength feeding back on its track. This is a teaching game, not
+  guidance.
+
+### How good is it?
+
+The constants were fitted to real storms from even years (IBTrACS, June to December
+1991–2020, four basins). `migrate/validate_model.mjs` then grows each storm from its first
+35 kt fix, using nothing about the real storm after that. For the 826 storms of odd years:
+
+| | Before (LGEM) | Now (FAST) |
+|---|---|---|
+| Track error at 48 / 120 h | 443 / 856 km | 355 / 726 km |
+| Wind error at 48 / 120 h | 23 / 32 kt | 21 / 27 kt |
+| Peak wind, correlation with reality | 0.52 | 0.67 |
+| Peak wind, 50th / 90th percentile (real: 70 / 130 kt) | 62 / 101 kt | 66 / 120 kt |
+| 24 h periods with rapid intensification (real: 7.9%) | 2.9% | 7.0% |
+
+This is not a forecast score: the weather comes from reanalysis, so the model knows the
+winds that actually followed.
+
+The Storm Lab uses the same equations with an empirical potential intensity from sea
+temperature (DeMaria and Kaplan 1994) and a typical tropical ocean.
 
 ## Data
 
-`data/` (about 790 MB, committed) holds ERA5 for 0–60°N, all longitudes, at 1°, for June to
-December 1991–2020: daily steering wind and 200–850 hPa shear (with the vortices of real
-storms smoothed out, so they do not disturb the invented ones), monthly gridded potential
-intensity, monthly SST climatology and a 0.1° land mask. A round downloads one month,
-roughly 4 MB. `data/climo.json` holds the IBTrACS percentiles used in the debrief. The
-builders are in [`migrate/`](migrate/): `build_nh_pack.py`, `build_mpi_pack.py`,
-`build_landmask.py`, `build_climo_percentiles.py`.
+`data/` holds June to December 1991–2020, 0–60°N, all longitudes. A round downloads one
+month, about 3 MB.
 
-The dealer only draws months listed in `data/manifest.json`, so a smaller pack works for
-testing. Point elsewhere with `window.SEEDSTORM_DATA = { base: 'https://…' }`.
+| Folder | What | Built by (in [`migrate/`](migrate/)) |
+|---|---|---|
+| `steeru`, `steerv` | Daily steering wind, 1° (ERA5) | `build_nh_pack.py` |
+| `air` | Daily 200–850 hPa shear vector and 600 hPa humidity, 2° (ERA5) | `build_physics_pack.py` |
+| `ocean` | Monthly mixed-layer depth and stratification, 1° (NOAA UFS replay) | `build_physics_pack.py` |
+| `mpi` | Potential intensity for each month, 1° (ERA5) | `build_mpi_pack.py` |
+| `sst`, land mask | Monthly SST climatology, 0.1° land mask | `build_nh_pack.py`, `build_landmask.py` |
+| `climo.json` | IBTrACS percentiles for the debrief | `build_climo_percentiles.py` |
+| `shear` | Shear strength for the previous version of the game. Not used by this one; safe to delete (264 MB) once this one is live | `build_nh_pack.py` |
+
+The vortices of real storms are smoothed out of the winds, so they do not disturb the
+invented ones. The dealer only draws months listed in `data/manifest.json`, so a smaller
+pack works for testing. Point elsewhere with `window.SEEDSTORM_DATA = { base: 'https://…' }`.
 
 `assets/earth/` is built by `migrate/build_earth.py` from NASA Blue Marble, NASA Black
 Marble and Natural Earth coastlines.
@@ -124,6 +161,8 @@ left as it was. The board is always off on `localhost`.
 
 ## Credits
 
-Contains modified Copernicus Climate Change Service information (ERA5). IBTrACS from NOAA
-NCEI. Blue Marble and Black Marble from NASA. Coastlines from Natural Earth. Typeface:
+Contains modified Copernicus Climate Change Service information (ERA5), partly by way of
+WeatherBench 2 (Google Research). Upper-ocean climatology from the
+[NOAA UFS replay](https://psl.noaa.gov/data/ufs_replay/) (NOAA PSL, CC BY 4.0). IBTrACS from
+NOAA NCEI. Blue Marble and Black Marble from NASA. Coastlines from Natural Earth. Typeface:
 Archivo, under the SIL Open Font License (`assets/fonts/OFL.txt`).
