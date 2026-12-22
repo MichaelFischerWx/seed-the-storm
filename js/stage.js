@@ -1,0 +1,242 @@
+/* stage.js — everything behind the interface: camera, storms, windows, ink.
+ *
+ *   #sky  WebGL canvas (globe.js), full viewport
+ *   #ink  2D canvas on top for wind particles, tracks and pointer input
+ *   #marks  DOM labels pinned to places on the globe
+ *
+ * Screens never draw. They set state here (storms, layer, tracks, marks) and
+ * place two kinds of empty element: #frame, the hole the map should be centred
+ * in, and any number of [data-window] boxes that get their own live close-up.
+ */
+import { Globe, projector, unproject, project } from './gfx/globe.js';
+import { spinRate, smooth } from './gfx/look.js';
+import { sampleTime } from './sim/era5.js';
+
+const RAD = Math.PI / 180;
+const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+const lerp = (a, b, t) => a + (b - a) * t;
+const wrap = (d) => ((d + 540) % 360) - 180;
+export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* Rough GPU budget. Phones get fewer pixels per point; the adaptive quality
+ * loop then trims further if frames still run long. */
+const MOBILE = matchMedia('(pointer: coarse)').matches;
+const MAX_DPR = MOBILE ? 1.75 : 1.5;
+
+export class Stage {
+  constructor(sky, ink, marks) {
+    this.globe = new Globe(sky); this.ink = ink; this.ctx = ink.getContext('2d'); this.marksEl = marks;
+    this.cam = { lon: -58, lat: 16, R: 300, x: 0, y: 0 };
+    this.frame = { x: 0, y: 0, w: innerWidth, h: innerHeight };
+    this.storms = []; this.tracks = []; this.marks = []; this.windows = [];
+    this.view = { ir: 0, layer: 1, layerMix: 0, day: 0, clouds: 1, night: 0, dim: 1 };
+    this.goal = { ir: 0, layer: 0, clouds: 1, night: 0, dim: 1 };
+    this.wind = false; this.env = null; this.time = 40; this.parts = []; this.onTick = null; this.onTap = null;
+    this.drift = 0; this.free = false; this.sizeBoost = null;
+    this._ms = 16; this._bind(); this.resize();
+    addEventListener('resize', () => this.resize());
+    this._last = performance.now();
+    const loop = (t) => { this._raf = requestAnimationFrame(loop); this._tick(t); };
+    this._raf = requestAnimationFrame(loop);
+  }
+
+  resize() {
+    const w = innerWidth, h = innerHeight, d = Math.min(devicePixelRatio || 1, MAX_DPR), di = Math.min(devicePixelRatio || 1, 2);
+    this.w = w; this.h = h; this.globe.resize(w, h, d);
+    this.ink.width = Math.round(w * di); this.ink.height = Math.round(h * di); this.di = di; this.parts = [];
+    this.layout(true);
+  }
+
+  /* Re-measure #frame and re-aim. Called by screens after they change the DOM. */
+  layout(snap) {
+    const el = document.getElementById('frame'); if (!el) return;
+    const r = el.getBoundingClientRect(); if (r.width < 10 || r.height < 10) return;
+    this.frame = { x: r.left, y: r.top, w: r.width, h: r.height };
+    if (this.aim) this.fly(this.aim, snap ? 0 : 700);
+  }
+
+  // ---- camera --------------------------------------------------------------
+  /* aim: { lon, lat, half } half = degrees from centre to the nearer frame edge,
+   *   or { points: [{lat,lon}], pad, min, max }, or { globe: k } for the whole disc. */
+  _solve(aim) {
+    const f = this.frame, x = f.x + f.w / 2, y = f.y + f.h / 2;
+    if (aim.globe) return { lon: aim.lon, lat: aim.lat, R: Math.min(f.w, f.h) * 0.5 * aim.globe, x: x + (aim.dx || 0) * f.w, y: y + (aim.dy || 0) * f.h };
+    if (aim.points) {
+      const P = aim.points, ref = P[0].lon; let a = 90, b = -90, c = 999, d = -999;
+      for (const p of P) { const o = ref + wrap(p.lon - ref); a = Math.min(a, p.lat); b = Math.max(b, p.lat); c = Math.min(c, o); d = Math.max(d, o); }
+      const lat = (a + b) / 2, lon = (c + d) / 2, pj = projector({ lon, lat, R: 1, x: 0, y: 0 }), o = {}; let mx = 0.02, my = 0.02;
+      for (const p of P) { pj(p.lon, p.lat, o); mx = Math.max(mx, Math.abs(o.x)); my = Math.max(my, Math.abs(o.y)); }
+      const pad = aim.pad == null ? 40 : aim.pad;
+      let R = Math.min((f.w / 2 - pad) / mx, (f.h / 2 - pad) / my);
+      const deg = R * RAD; R = Math.max(aim.min || 3, Math.min(aim.max || 30, deg)) / RAD;
+      return { lon, lat: Math.max(2, Math.min(50, lat)), R, x, y };
+    }
+    return { lon: aim.lon, lat: aim.lat, R: Math.min(f.w, f.h * 1.35) / 2 / Math.sin(aim.half * RAD), x, y };
+  }
+  fly(aim, ms = 1400) {
+    this.aim = aim; this.free = false; const to = this._solve(aim);
+    if (ms <= 0 || reducedMotion() || !this._drawn) { Object.assign(this.cam, to); this.trip = null; this.parts = []; return; }
+    const from = { ...this.cam }, dl = wrap(to.lon - from.lon);
+    const far = Math.min(1, (Math.abs(dl) + Math.abs(to.lat - from.lat)) / 90);
+    this.trip = { t: 0, ms: ms * (1 + far * 0.6), from, to, dl, dip: far };
+  }
+  _camera(dt) {
+    const T = this.trip, c = this.cam;
+    if (T) {
+      T.t = Math.min(1, T.t + dt / T.ms); const k = ease(T.t);
+      c.lon = wrap(T.from.lon + T.dl * k); c.lat = lerp(T.from.lat, T.to.lat, k);
+      const pull = 1 - 0.55 * T.dip * Math.sin(Math.PI * k);                     // pull back to space on long hops
+      c.R = Math.exp(lerp(Math.log(T.from.R), Math.log(T.to.R), k)) * pull; c.x = lerp(T.from.x, T.to.x, k); c.y = lerp(T.from.y, T.to.y, k);
+      if (T.t >= 1) this.trip = null;
+    } else if (this.drift && !reducedMotion()) c.lon = wrap(c.lon + (this.drift * dt) / 1000);
+  }
+  px(lat, lon) { return project(this.cam, lon, lat); }
+  get degPx() { return this.cam.R * RAD; }
+
+  _bind() {
+    const el = this.ink, P = new Map(); let moved = 0, pinch = 0;
+    const local = (e) => ({ x: e.clientX, y: e.clientY });
+    el.addEventListener('pointerdown', (e) => { P.set(e.pointerId, local(e)); moved = 0; el.setPointerCapture(e.pointerId); pinch = 0; });
+    el.addEventListener('pointermove', (e) => {
+      const p = P.get(e.pointerId); if (!p) return; const q = local(e), dx = q.x - p.x, dy = q.y - p.y; P.set(e.pointerId, q);
+      moved += Math.abs(dx) + Math.abs(dy);
+      if (!this.interactive || moved < 5) return;
+      if (P.size === 2) {
+        const [a, b] = [...P.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (pinch) this.zoom(d / pinch); pinch = d;
+      } else { this.trip = null; this.free = true; const k = 1 / this.degPx; this.cam.lon = wrap(this.cam.lon - (dx * k) / Math.max(0.4, Math.cos(this.cam.lat * RAD))); this.cam.lat = Math.max(-5, Math.min(58, this.cam.lat + dy * k)); this.parts = []; }
+    });
+    const up = (e) => { if (P.delete(e.pointerId) && moved < 6 && this.onTap && e.type === 'pointerup') { const q = unproject(this.cam, e.clientX, e.clientY); if (q) this.onTap(q, e); } pinch = 0; };
+    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+    el.addEventListener('wheel', (e) => { if (!this.interactive) return; e.preventDefault(); this.zoom(Math.exp(-e.deltaY * 0.0014)); }, { passive: false });
+  }
+  zoom(k) { this.trip = null; this.free = true; const m = Math.min(this.frame.w, this.frame.h); this.cam.R = Math.max(m * 0.45, Math.min(m * 9, this.cam.R * k)); this.parts = []; }
+
+  // ---- layers & data -------------------------------------------------------
+  setEnv(env, tex, mpi) { this.env = env; this.globe.setEnv(tex); this.globe.setMpi(mpi); this.parts = []; }
+  /* mode: 'sat' | 'ir' | 'shear' | 'ocean' */
+  setMode(mode) { this.mode = mode; this.goal.ir = mode === 'ir' ? 1 : 0; const L = mode === 'shear' ? 1 : mode === 'ocean' ? 2 : 0; if (L) { if (this.goal.layer === 0 || this.view.layerMix < 0.02) this.view.layer = L; } this.goal.layer = L; }
+
+  // ---- frame ---------------------------------------------------------------
+  _tick(now) {
+    const raw = now - this._last; this._last = now; if (document.hidden || this.paused) return;
+    const dt = Math.min(110, raw), v = this.view, g = this.goal;
+    if (this.onTick) this.onTick(dt);
+    this._camera(dt);
+    this.time += (dt / 1000) * (this.timeRate == null ? 1 : this.timeRate);
+    const k = 1 - Math.exp(-dt / 160);
+    for (const p of ['ir', 'clouds', 'night', 'dim']) v[p] = Math.abs(g[p] - v[p]) < 0.002 ? g[p] : lerp(v[p], g[p], k);
+    if (g.layer && g.layer !== v.layer) { v.layerMix = lerp(v.layerMix, 0, k * 1.6); if (v.layerMix < 0.06) v.layer = g.layer; } else v.layerMix = lerp(v.layerMix, g.layer ? 1 : 0, k);
+    for (const s of this.storms) s.clock = (s.clock == null ? (s.seed || 0) * 20 : s.clock) + spinRate(s.v) * (dt / 1000) * (reducedMotion() ? 0.25 : 1);
+
+    // Real storms are small on a basin map; enlarge them until they read.
+    const boost = this.sizeBoost != null ? this.sizeBoost : Math.max(1, Math.min(2.1, 15 / this.degPx));
+    const t0 = performance.now();
+    const main = this.storms.map((s) => ({ ...s, size: (s.size || 1) * boost }));
+    this.globe.render({ x: 0, y: 0, w: this.w, h: this.h }, this.cam, { ...v, storms: main, time: this.time });
+    for (const w of this.windows) {
+      const r = w.el.getBoundingClientRect(); if (r.width < 8 || r.bottom < 0 || r.top > this.h) continue;
+      const s = w.storm(); if (!s) continue;
+      const span = w.span || 10.5, R = (Math.min(r.width, r.height * (w.fit || 1.25)) / span) / RAD;
+      this.globe.render({ x: r.left, y: r.top, w: r.width, h: r.height }, { lon: s.lon, lat: s.lat, R, x: r.left + r.width * (w.ax || 0.5), y: r.top + r.height * (w.ay || 0.5) },
+        { ...v, layer: 0, layerMix: 0, dim: 1, ir: w.ir != null ? w.ir : v.ir, storms: w.only ? [{ ...s, size: 1 }] : this.storms.map((q) => ({ ...q, size: 1 })), time: this.time, round: w.round || 0, quality: 0.85 });
+    }
+    this._drawn = true;
+    this._draw(dt); this._place();
+    this._adapt(raw, performance.now() - t0);
+  }
+
+  /* Trim cloud resolution when frames run long, restore it when there is room. */
+  _adapt(ms) {
+    if (ms > 250) return;
+    this._ms = lerp(this._ms, ms, 0.06); this._n = (this._n || 0) + 1;
+    if (this._n < 45) return;
+    const q = this.globe.quality;
+    if (this._ms > 26 && q > 0.36) { this.globe.quality = Math.max(0.36, q * 0.86); this._n = 0; }
+    else if (this._ms < 17.6 && q < 1) { this.globe.quality = Math.min(1, q * 1.05); this._n = 15; }
+  }
+
+  _draw(dt) {
+    const c = this.ctx, d = this.di; c.restore(); c.save(); c.setTransform(d, 0, 0, d, 0, 0); this._hole(c);
+    if (this.wind && this.env && !this.trip && !reducedMotion()) this._particles(dt); else { c.clearRect(0, 0, this.w, this.h); this.parts = []; }
+    if (!this.tracks.length) { this._hadTracks = false; return; }
+    const pj = projector(this.cam), a = {}, b = {};
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    for (const t of this.tracks) {
+      const n = Math.min(t.pts.length, Math.max(0, Math.floor(t.upto == null ? t.pts.length : t.upto) + 1)); if (n < 2) continue;
+      const line = () => { c.beginPath(); let on = false; for (let i = 0; i < n; i += i + 3 < n ? 3 : Math.max(1, n - 1 - i)) { const p = t.pts[i]; pj(p.lon, p.lat, a); if (a.z < 0) { on = false; continue; } on ? c.lineTo(a.x, a.y) : c.moveTo(a.x, a.y); on = true; if (i === n - 1) break; } };
+      c.globalAlpha = t.alpha == null ? 1 : t.alpha; c.setLineDash(t.dash || []);
+      if (!t.dash) { c.strokeStyle = 'rgba(4,12,20,.55)'; c.lineWidth = (t.width || 2) + 2.5; line(); c.stroke(); }
+      c.strokeStyle = t.color; c.lineWidth = t.width || 2; line(); c.stroke(); c.setLineDash([]);
+      if (t.ticks) for (let h = 24; h < n; h += 24) { const p = t.pts[h]; pj(p.lon, p.lat, a); if (a.z < 0) continue; c.beginPath(); c.arc(a.x, a.y, t.labels ? 9 : 3, 0, 7); c.fillStyle = t.labels ? '#0a1824' : t.color; c.fill(); if (t.labels) { c.lineWidth = 1.5; c.stroke(); c.fillStyle = '#fff'; c.font = '700 11px Archivo, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(h / 24, a.x, a.y + 0.5); } }
+      c.globalAlpha = 1;
+    }
+  }
+
+  /* Wind particles ride the same steering field that moves the storms. */
+  _particles(dt) {
+    const c = this.ctx, f = this.frame, N = Math.round(Math.min(MOBILE ? 260 : 720, (f.w * f.h) / 900));
+    if (this.tracks.length) c.clearRect(0, 0, this.w, this.h);
+    else { c.globalCompositeOperation = 'destination-in'; c.fillStyle = 'rgba(0,0,0,.93)'; c.fillRect(0, 0, this.w, this.h); c.globalCompositeOperation = 'source-over'; }
+    const fresh = () => { for (let k = 0; k < 6; k++) { const q = unproject(this.cam, f.x + Math.random() * f.w, f.y + Math.random() * f.h); if (q && q.lat > 0.5 && q.lat < 59) return { lat: q.lat, lon: q.lon, age: Math.random() * 90, tail: [] }; } return null; };
+    while (this.parts.length < N) { const p = fresh(); if (!p) break; this.parts.push(p); }
+    const day = this.env.start + this.view.day, pj = projector(this.cam), a = {}, step = (dt / 16) * 0.017, dark = this.view.layerMix > 0.4;
+    c.lineWidth = 1.15; c.strokeStyle = dark ? 'rgba(255,255,255,.62)' : 'rgba(214,236,255,.55)';
+    for (let i = 0; i < this.parts.length; i++) {
+      let p = this.parts[i]; p.age += dt / 16;
+      const u = sampleTime(this.env.steeru, day, p.lat, p.lon), w = sampleTime(this.env.steerv, day, p.lat, p.lon);
+      if (p.age > 110 || u !== u || w !== w || p.lat < 0.5 || p.lat > 59) { this.parts[i] = fresh() || p; this.parts[i].age = 0; continue; }
+      p.tail.push(p.lon, p.lat); if (p.tail.length > 26) p.tail.splice(0, 2);
+      p.lat += w * step; p.lon = wrap(p.lon + (u * step) / Math.max(0.3, Math.cos(p.lat * RAD)));
+      if (this.tracks.length) {
+        c.globalAlpha = Math.min(1, p.age / 12, (110 - p.age) / 15); c.beginPath(); let on = false;
+        for (let k = 0; k < p.tail.length; k += 4) { pj(p.tail[k], p.tail[k + 1], a); if (a.z < 0.05) continue; on ? c.lineTo(a.x, a.y) : c.moveTo(a.x, a.y); on = true; }
+        c.stroke();
+      } else {
+        const n = p.tail.length; pj(p.tail[n - 2], p.tail[n - 1], a); const x = a.x, y = a.y, z = a.z; pj(p.lon, p.lat, a); if (z < 0.05) continue;
+        c.globalAlpha = Math.min(1, p.age / 12); c.beginPath(); c.moveTo(x, y); c.lineTo(a.x, a.y); c.stroke();
+      }
+    }
+    c.globalAlpha = 1;
+  }
+
+  /* Panels hold live close-ups, so nothing may be inked across them. */
+  _hole(c) {
+    if (!this.windows.length) return;
+    const r = (this.panel || (this.panel = document.getElementById('panel'))).getBoundingClientRect();
+    c.clearRect(r.left, r.top, r.width, r.height); c.beginPath(); c.rect(0, 0, this.w, this.h); c.rect(r.left, r.top, r.width, r.height); c.clip('evenodd');
+  }
+
+  /* marks: [{ el, lat, lon, dx, dy }] — DOM pinned to the globe. */
+  _place() {
+    const f = this.frame, put = [];
+    for (const m of this.marks) {
+      const p = this.px(m.lat, m.lon), out = p.z < 0.12 || p.x < f.x - 4 || p.x > f.x + f.w + 4 || p.y < f.y - 4 || p.y > f.y + f.h + 4;
+      m.el.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px)`;
+      m.el.classList.toggle('off', out && !m.always);
+      if (!m.name) continue;
+      m.el.classList.toggle('bl', p.x + 235 > f.x + f.w);
+      // Names sit right of the badge, and swap sides to avoid the edge or a neighbour.
+      if (!m.w) m.w = m.name.offsetWidth + 8;
+      const L = [p.x - m.w - 34, p.x - 32], R = [p.x - 6, p.x + m.w - 6], y = p.y - 24;
+      const hit = ([a, b]) => (a < f.x + 2 || b > f.x + f.w - 2 ? 9 : 0)
+        + this.marks.filter((q) => q !== m && q.at && Math.abs(q.at.y - p.y) < 26 && q.at.x - 34 < b && q.at.x - 6 > a).length
+        + put.filter((q) => Math.abs(q.y - y) < 20 && q.a < b && q.b > a).length;
+      m.at = p; m.flip = hit(L) < hit(R);
+      const s = m.flip ? L : R; put.push({ a: s[0], b: s[1], y }); m.el.classList.toggle('flip', !!m.flip);
+    }
+  }
+  setMarks(list) { this.marksEl.replaceChildren(...list.map((m) => m.el)); this.marks = list; this._place(); }
+}
+
+/* Visual state of a simulated storm at a (fractional) hour. */
+export function stormAt(s, hr, dir) {
+  const T = s.track, last = T.length - 1, h = Math.max(0, Math.min(last, hr)), i = Math.floor(h), w = h - i, a = T[i], b = T[Math.min(last, i + 1)];
+  if (!s._pk) { let m = 0; s._pk = T.map((p) => (m = Math.max(m, p.v))); }
+  const v = lerp(a.v, b.v, w), pk = s._pk[i], lf = lerp(a.lf, b.lf, w);
+  const spent = s.end === 'dissipated' || s.end === 'left-basin' || s.end === 'left-map';
+  return {
+    lat: lerp(a.lat, b.lat, w), lon: a.lon + wrap(b.lon - a.lon) * w, v, peak: pk, shear: lerp(a.shear, b.shear, w), mpi: lerp(a.mpi, b.mpi, w), lf,
+    decay: Math.max(lf * 0.9, smooth(0.35, 0.85, (pk - v) / pk) * 0.75), dir: dir || 0.12, seed: s.look, done: spent && hr >= last,
+    life: spent ? 1 - smooth(0, 14, hr - last) : 1,
+  };
+}

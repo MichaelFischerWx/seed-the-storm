@@ -15,274 +15,44 @@
       gtag('config', 'G-YDD6KW4C35');
     }
   </script>
-  <title>Seed the Storm — a tropical cyclone ACE game</title>
-  <meta name="description" content="An educational tropical-cyclone game: pick the seed that spins up the most ACE, on real ERA5 data + LGEM intensity physics." />
-  <meta name="theme-color" content="#0C2420" />
+  <title>Seed the Storm</title>
+  <meta name="description" content="Four young storms, one real ocean. Forecast which one grows into the strongest hurricane, then watch them race on live-drawn satellite imagery." />
+  <meta name="theme-color" content="#050f19" />
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
   <link rel="icon" type="image/png" sizes="64x64" href="assets/icon-64.png" />
   <link rel="apple-touch-icon" href="assets/icon-180.png" />
-  <!-- Social preview (Open Graph + Twitter) -->
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Seed the Storm" />
-  <meta property="og:description" content="Pick the seed that spins up the most ACE — an educational tropical-cyclone game on real ERA5 data." />
+  <meta property="og:description" content="Four young storms, one real ocean. Which one grows the strongest?" />
   <meta property="og:url" content="https://michaelfischerwx.github.io/seed-the-storm/" />
   <meta property="og:image" content="https://michaelfischerwx.github.io/seed-the-storm/assets/og-image.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Seed the Storm" />
-  <meta name="twitter:description" content="Pick the seed that spins up the most ACE — an educational tropical-cyclone game on real ERA5 data." />
-  <meta name="twitter:image" content="https://michaelfischerwx.github.io/seed-the-storm/assets/og-image.png" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link
-    rel="stylesheet"
-    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
-    crossorigin=""
-  />
-  <link rel="stylesheet" href="styles.css?v=54" />
+  <link rel="preload" href="assets/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="styles.css" />
 </head>
-<body>
-  <!-- icon sprite (stroke = currentColor) -->
-  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-    <symbol id="ic-cyclone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M3 6h13a4 4 0 1 1-3.4 6.1"/><path d="M21 18H8a4 4 0 1 1 3.4-6.1"/><circle cx="12" cy="12" r="1.6"/>
-    </symbol>
-    <symbol id="ic-replay" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>
-    </symbol>
-    <symbol id="ic-target" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>
-    </symbol>
-    <symbol id="ic-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>
-    </symbol>
-    <symbol id="ic-neutral" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <circle cx="12" cy="12" r="10"/><line x1="8" y1="12" x2="16" y2="12"/>
-    </symbol>
-    <symbol id="ic-wind" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M9.59 4.59A2 2 0 1 1 11 8H2"/><path d="M12.59 19.41A2 2 0 1 0 14 16H2"/><path d="M17.73 7.73A2.5 2.5 0 1 1 19.5 12H2"/>
-    </symbol>
-    <symbol id="ic-trophy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>
-    </symbol>
-    <symbol id="ic-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-      <circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="11.5"/><line x1="12" y1="8" x2="12.01" y2="8"/>
-    </symbol>
-    <symbol id="ic-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>
-    </symbol>
-    <symbol id="ic-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-    </symbol>
-    <symbol id="ic-share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
-    </symbol>
-  </svg>
+<body data-screen="boot">
+  <canvas id="sky" aria-hidden="true"></canvas>
+  <canvas id="ink" role="img" aria-label="Satellite map. Drag to pan, pinch or scroll to zoom."></canvas>
+  <div id="marks"></div>
 
-  <div id="app">
-    <header id="topbar">
-      <div class="brand">
-        <svg class="brand-mark" aria-hidden="true"><use href="#ic-cyclone"/></svg>
-        <div class="brand-text">
-          <h1>Seed the Storm</h1>
-          <p class="subtitle">Pick the seed that spins up the most&nbsp;ACE</p>
-        </div>
-      </div>
-      <div class="deal-block">
-        <div id="deal-info" class="deal-info">
-          <span class="deal-basin"><span class="basin-name" id="basin-name">North Atlantic · </span><span id="round-label">Round 1 / 6</span></span>
-          <span id="deal-date" class="deal-date">—</span>
-        </div>
-        <div id="score-badge" class="score-badge hidden"><span id="score-badge-val">0.0 ACE</span><span class="info" tabindex="0" data-tip="ACE = Accumulated Cyclone Energy — a storm's total power over its whole life (peak wind² summed every 6 h). A long-lived hurricane outscores a brief intense one."><svg class="info-ic"><use href="#ic-info"/></svg></span></div>
-        <button id="deal-btn" class="btn">New game</button>
-      </div>
-    </header>
-
-    <main id="main">
-      <div id="map">
-        <!-- map overlays live INSIDE the map so they anchor to it on every
-             layout (on mobile #main is a column, so anchoring to #main put the
-             legend over the panel instead of the map). -->
-        <div id="map-clock" class="map-clock hidden"></div>
-        <div id="map-legend" class="map-legend hidden"></div>
-      </div>
-
-      <aside id="panel">
-        <!-- Stage: intro -->
-        <section id="stage-intro" class="stage">
-          <button id="daily-btn" class="btn btn-daily btn-block">
-            <svg class="btn-ic" aria-hidden="true"><use href="#ic-trophy"/></svg>
-            <span class="daily-main">Daily Challenge <span id="daily-sub" class="daily-sub"></span></span>
-          </button>
-          <p class="daily-tag">3 rounds — Atlantic, E. Pacific &amp; W. Pacific. <b>Drop your own seed</b>;
-            the whole world plays the same storms today.</p>
-          <p class="intro-mission">Understanding what makes a hurricane strong is how we
-            forecast and prepare for them. <b>Seed the Storm</b> turns that science into a game:
-            read the real atmosphere and pick the seed that will intensify the most.</p>
-          <h2>How to play</h2>
-          <ol class="howto">
-            <li>Pick a <b>basin</b> below, then play <b>6 rounds</b> — one per
-              in-season month (each from a random year). Watch the shear and ocean
-              warmth shift month to month on the <b>real ERA5 environment</b>.
-              <b>Random NH</b> deals a different basin every round.</li>
-            <li>Four candidate <b>TC seeds</b> drop onto the map (the colored pins).</li>
-            <li>Pick the seed you think will spin up into the storm with the most
-              <b>Accumulated Cyclone Energy (ACE)</b> — a measure of a storm's
-              total power over its whole life, so a long-lived hurricane scores
-              more than a brief intense one.</li>
-            <li>We integrate every seed forward through the real winds, shear, and
-              ocean until it dissipates — then reveal who was right and score you
-              against the best possible pick.</li>
-          </ol>
-          <p class="hint">Warm water + low shear + a long track over open ocean = big ACE.
-            Land and shear pull storms apart.
-            <a href="#" id="how-it-works" class="how-link">▶ Watch how it works</a></p>
-          <div class="mode-pick">
-            <span class="mode-label">Basin</span>
-            <div id="mode-grid" class="mode-grid" role="group" aria-label="Choose a basin">
-              <button class="mode-opt is-active" data-mode="atl">Atlantic</button>
-              <button class="mode-opt" data-mode="epac">E. Pacific</button>
-              <button class="mode-opt" data-mode="wpac">W. Pacific</button>
-              <button class="mode-opt" data-mode="nio">N. Indian</button>
-              <button class="mode-opt mode-wide" data-mode="nh">🎲 Random NH</button>
-            </div>
-          </div>
-          <div class="mode-pick">
-            <span class="mode-label">Goal — maximize</span>
-            <div id="obj-grid" class="obj-grid" role="group" aria-label="Choose what to maximize">
-              <button class="obj-opt is-active" data-obj="ace">Total ACE</button>
-              <button class="obj-opt" data-obj="vmax">Peak intensity</button>
-            </div>
-          </div>
-          <button id="start-btn" class="btn btn-primary btn-block">Start game</button>
-        </section>
-
-        <!-- Stage: pick -->
-        <section id="stage-pick" class="stage hidden">
-          <!-- first-load walkthrough: shown (and the seed UI hidden) only while
-               #app has .tut-mode, so the real toggles below stay visible + highlighted -->
-          <div id="tut-panel" class="tut-panel">
-            <div class="tut-head">How a storm lives or dies</div>
-            <p id="tut-caption" class="tut-caption"></p>
-            <div class="tut-bar">
-              <span id="tut-progress" class="tut-progress"></span>
-              <span class="tut-spacer"></span>
-              <button id="tut-skip" class="btn tut-btn">Skip</button>
-              <button id="tut-back" class="btn tut-btn">‹ Back</button>
-              <button id="tut-next" class="btn btn-primary tut-btn">Next ›</button>
-              <button id="tut-play" class="btn btn-primary tut-btn hidden">Play →</button>
-            </div>
-          </div>
-          <h2>Choose your seed</h2>
-          <p class="muted">Tap a pin on the map, or a seed below. Which one grows into the
-            strongest storm?</p>
-          <ul id="seed-list" class="seed-list"></ul>
-          <div class="env-toggles">
-            <label><input type="checkbox" id="tog-flow" checked /> Steering flow
-              <span class="info" tabindex="0" data-tip="The deep-layer winds that steer a storm. The flowing particles show where a seed would be carried."><svg class="info-ic"><use href="#ic-info"/></svg></span></label>
-            <label><input type="checkbox" id="tog-shear" checked /> Wind shear (kt)
-              <span class="info" tabindex="0" data-tip="Change in wind with height. It tilts and ventilates a storm — LOW shear (blue) is favorable, HIGH shear (red) tears storms apart."><svg class="info-ic"><use href="#ic-info"/></svg></span></label>
-            <label><input type="checkbox" id="tog-mpi" /> Ocean potential
-              <span class="info" tabindex="0" data-tip="Maximum potential intensity from the ocean — how strong a storm the warm water can fuel. HIGHER (warm) = more fuel, the storm's ceiling."><svg class="info-ic"><use href="#ic-info"/></svg></span></label>
-          </div>
-          <button id="run-btn" class="btn btn-primary btn-block" disabled>
-            Choose this seed
-          </button>
-        </section>
-
-        <!-- Stage: result -->
-        <section id="stage-result" class="stage hidden">
-          <div id="verdict" class="verdict"></div>
-          <div id="score-line" class="score-line"></div>
-          <p id="climo-line" class="climo-line hidden"></p>
-          <div class="chart-wrap">
-            <canvas id="intensity-chart" width="320" height="160"></canvas>
-            <div id="chart-cursor" class="chart-cursor hidden"></div>
-            <button id="chart-expand" class="icon-btn chart-expand" title="Expand chart"><svg class="btn-ic" aria-hidden="true"><use href="#ic-expand"/></svg></button>
-          </div>
-          <div class="chart-toggles">
-            <label class="chart-toggle"><input type="checkbox" id="tog-track-shear" /> Shear along track</label>
-            <label class="chart-toggle"><input type="checkbox" id="tog-track-mpi" /> Potential intensity (MPI)</label>
-          </div>
-          <p id="result-hint" class="result-hint">Tap any seed to replay its storm — your score stays locked in.</p>
-          <ul id="result-list" class="result-list"></ul>
-          <div id="compare" class="compare hidden"></div>
-          <p id="teach" class="teach"></p>
-          <div class="result-actions">
-            <button id="replay-btn" class="btn"><svg class="btn-ic" aria-hidden="true"><use href="#ic-replay"/></svg>Replay</button>
-            <button id="share-storm-btn" class="btn"><svg class="btn-ic" aria-hidden="true"><use href="#ic-share"/></svg>Share</button>
-            <button id="next-btn" class="btn btn-primary">Next round →</button>
-          </div>
-        </section>
-
-        <!-- Stage: summary -->
-        <section id="stage-summary" class="stage hidden">
-          <h2>Final results</h2>
-          <div id="summary-total" class="summary-total"></div>
-          <ul id="summary-list" class="result-list"></ul>
-          <div id="leaderboard" class="leaderboard"></div>
-          <div id="lb-rank" class="lb-rank hidden"></div>
-          <div id="lb-submit" class="lb-submit hidden">
-            <label class="lb-label" for="lb-name">Like your rank? Add your name to the board (optional)</label>
-            <div class="lb-row">
-              <input id="lb-name" class="lb-input" type="text" maxlength="12" placeholder="Your name"
-                     autocomplete="off" autocapitalize="words" spellcheck="false" />
-              <button id="lb-submit-btn" class="btn btn-primary">Submit</button>
-            </div>
-            <div id="lb-msg" class="lb-msg" aria-live="polite"></div>
-          </div>
-          <div id="lb-controls" class="lb-controls hidden">
-            <select id="lb-basin" class="lb-basin" aria-label="Leaderboard basin">
-              <option value="atl">Atlantic</option>
-              <option value="epac">E. Pacific</option>
-              <option value="wpac">W. Pacific</option>
-              <option value="nio">N. Indian</option>
-              <option value="nh">Random NH</option>
-            </select>
-            <div id="lb-tabs" class="lb-tabs">
-              <button class="lb-tab is-active" data-board="total">Total ACE</button>
-              <button class="lb-tab" data-board="storm">Best storm</button>
-              <button class="lb-tab" data-board="peak">Peak</button>
-            </div>
-          </div>
-          <ol id="lb-list" class="lb-list hidden"></ol>
-          <button id="share-game-btn" class="btn btn-block"><svg class="btn-ic" aria-hidden="true"><use href="#ic-share"/></svg>Share my results</button>
-          <button id="again-btn" class="btn btn-primary btn-block">Play again</button>
-        </section>
-
-        <div id="status" class="status"></div>
-        <p class="disclaimer">Hypothetical storms in real historical environments —
-          <b>not real hurricanes</b>. Hurricanes are serious natural hazards.</p>
-      </aside>
-    </main>
+  <!-- The shell is transparent: #frame is the hole the map is centred in, and
+       styles.css rearranges these four regions per screen. -->
+  <div id="shell">
+    <header id="bar"></header>
+    <div id="frame" aria-hidden="true"></div>
+    <div id="tools"></div>
+    <main id="panel"></main>
   </div>
 
-  <!-- expanded intensity chart -->
-  <div id="chart-modal" class="modal hidden">
-    <div class="modal-card">
-      <div class="modal-head">
-        <span>Intensity, shear &amp; potential along the chosen storm's track</span>
-        <button id="chart-modal-close" class="icon-btn" title="Close"><svg class="btn-ic" aria-hidden="true"><use href="#ic-close"/></svg></button>
-      </div>
-      <canvas id="chart-modal-canvas"></canvas>
-    </div>
-  </div>
+  <dialog id="dlg"></dialog>
+  <div id="toast" role="status"></div>
+  <div id="live" class="sr" aria-live="polite"></div>
+  <noscript>Seed the Storm needs JavaScript.</noscript>
 
-  <!-- transient "link copied" confirmation -->
-  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-
-  <script
-    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
-    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
-    crossorigin=""
-  ></script>
-  <!-- ERA5 data ships in this repo under data/ (same-origin, zero egress).
-       To host the pack elsewhere, set window.SEEDSTORM_DATA = { base: 'https://…' }. -->
   <!-- Optional GLOBAL leaderboard via Supabase. Create a free project, run
-       supabase_setup.sql, then paste the project URL + anon key below. The anon
+       supabase_setup.sql and supabase_v2.sql, then paste the project URL + anon key below. The anon
        key is public-safe (writes are guarded by RLS + a server-side profanity
        trigger). Leave blank to keep scores local-only — the game still works. -->
   <script>
@@ -291,14 +61,6 @@
       anonKey: 'sb_publishable_g_XKpvH4EpVTYDtU90svzw_xhlE_xZP'   // publishable key — public by design (RLS + trigger protect writes)
     };
   </script>
-  <!-- ?v=N busts browser/Pages cache on each deploy — bump N when JS/CSS change. -->
-  <script src="js/era5.js?v=54"></script>
-  <script src="js/mpi.js?v=54"></script>
-  <script src="js/model.js?v=54"></script>
-  <script src="js/fields.js?v=54"></script>
-  <script src="js/particles.js?v=54"></script>
-  <script src="js/sharecard.js?v=54"></script>
-  <script src="js/leaderboard.js?v=54"></script>
-  <script src="js/game.js?v=54"></script>
+  <script type="module" src="js/main.js"></script>
 </body>
 </html>

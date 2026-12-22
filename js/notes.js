@@ -1,0 +1,66 @@
+/* notes.js — field notes: short lessons earned by seeing the thing happen. */
+import { store, modal, esc, icon, track, $$ } from './ui/kit.js';
+
+/* look: how to pose the storm for the note's picture. */
+export const NOTES = [
+  { id: 'fuel', t: 'Warm water is the fuel', how: 'Make your first forecast', look: { v: 95, shear: 6 },
+    b: 'A hurricane is a heat engine. Seawater evaporates into the wind, condenses into cloud, and releases the heat that drives the storm. The rule of thumb is water of about 26.5 °C (80 °F) or warmer, and a deep layer of it, because the storm stirs up whatever lies beneath.' },
+  { id: 'shear', t: 'Shear tilts storms apart', how: 'See a storm run into strong shear', look: { v: 60, shear: 34 },
+    b: 'Wind shear is the change in wind between the lower and upper atmosphere. It tips the storm over, lets in dry air, and shoves the thunderstorms to one side, usually downwind of the shear and to its left. On satellite, the low-level swirl can end up out in the open, with its clouds off to the side.' },
+  { id: 'ri', t: 'Rapid intensification', how: 'See a storm gain 30 kt in a day', look: { v: 120, shear: 5 },
+    b: 'Forecasters call it rapid intensification when peak winds climb at least 30 kt (35 mph) in 24 hours. It takes warm water, low shear and moist air together, and it remains one of the hardest things to predict, because so much depends on small features in the storm’s core.' },
+  { id: 'eye', t: 'Reading the eye', how: 'See a storm reach Category 3', look: { v: 135, shear: 4 },
+    b: 'In a strong hurricane, air sinks through the center, warming and drying as it goes, which clears a hole in the clouds. The ring around it, the eyewall, holds the strongest winds. A small, clear, round eye inside cold, smooth cloud is one of the surest signs of a powerful storm.' },
+  { id: 'limit', t: 'Every ocean has a ceiling', how: 'See a storm reach 85% of its potential', look: { v: 150, shear: 3 },
+    b: 'Potential intensity is the strongest a storm could get given the ocean’s warmth and the temperature high above. The Ocean layer maps it. Most storms never come close, because shear, dry air, land and their own churned-up cold water hold them back.' },
+  { id: 'land', t: 'Landfall cuts the power', how: 'See a hurricane make landfall', look: { v: 75, shear: 10, decay: 0.55 },
+    b: 'Over land, a storm loses the evaporation that feeds it, and peak winds can fall by about half within a day. The danger does not fade as fast. In the United States, water (storm surge and inland flooding) causes most of the direct deaths, sometimes days after landfall and far from the coast.' },
+  { id: 'curve', t: 'The great turn north', how: 'See a storm curve back to the east', look: { v: 85, shear: 20, lat: 37 },
+    b: 'Tropical storms usually ride the trade winds west along the south side of the subtropical high. Where that high weakens or ends, they bend north, then get caught by the mid-latitude westerlies and swept back east. The timing of that turn often decides who gets hit.' },
+  { id: 'cool', t: 'Cold water, quiet end', how: 'See a storm drift over cool water', look: { v: 50, shear: 16, decay: 0.5 },
+    b: 'Away from the tropics the fuel runs out. Over cool water a storm’s thunderstorms collapse and its cloud tops warm, even with little shear. Storms also cool the sea beneath them by mixing it, so one that stalls can sap its own supply, and the next storm’s too.' },
+  { id: 'cat5', t: 'The rarest storms', how: 'See a Category 5', look: { v: 155, shear: 3 },
+    b: 'Category 5 means sustained winds of at least 137 kt (157 mph). Only a small fraction of tropical storms ever get there. Everything has to line up: very warm water, almost no shear, moist air, and enough days before land gets in the way.' },
+  { id: 'ace', t: 'Strongest is not longest', how: 'See a weaker storm produce the most energy', look: { v: 80, shear: 12 },
+    b: 'Accumulated Cyclone Energy (ACE) adds up the square of a storm’s peak wind every six hours for as long as it is at least a tropical storm. A long-lived Category 2 can out-score a Category 4 that flares for a day, so scientists use ACE to compare whole seasons.' },
+  { id: 'names', t: 'Hurricane, typhoon, cyclone', how: 'Play a round outside the Atlantic', look: { v: 125, shear: 6 },
+    b: 'They are the same kind of storm. It is a hurricane in the Atlantic and eastern Pacific, a typhoon in the western North Pacific, and a cyclone in the Indian Ocean and South Pacific. The western North Pacific is the busiest basin on Earth.' },
+  { id: 'monsoon', t: 'A season with a gap', how: 'Play a North Indian round', look: { v: 90, shear: 22 },
+    b: 'The North Indian Ocean has two storm seasons, one before the summer monsoon and one after. In between, the water is warm but the monsoon’s winds blow in opposite directions at low and high levels. That is extreme shear, and it shuts storms down.' },
+];
+
+export const have = () => new Set(store.get().notes || []);
+/* Returns the notes that were new, at most `max` at a time so each gets read. */
+export function unlock(ids, max = 9) {
+  const h = have(), fresh = ids.filter((i) => !h.has(i)).slice(0, max); if (fresh.length) { store.set({ notes: [...h, ...fresh] }); fresh.forEach((i) => track('note_unlock', { id: i })); }
+  return fresh.map((i) => NOTES.find((n) => n.id === i));
+}
+/* What this round showed. */
+export function earned(storms, F, env) {
+  const ids = ['fuel'], any = (f) => storms.some((s, i) => f(s, F[i]));
+  if (any((s, f) => f.shearHr > 0 && s.track[f.shearHr].v >= 34)) ids.push('shear');
+  if (any((s, f) => f.ri >= 30)) ids.push('ri');
+  if (any((s, f) => f.cat >= 4)) ids.push('eye');
+  if (any((s, f) => f.ceiling >= 0.85)) ids.push('limit');
+  if (any((s, f) => f.landHr > 0 && f.landV >= 64)) ids.push('land');
+  if (any((s, f) => f.turnHr > 0)) ids.push('curve');
+  if (any((s, f) => f.coolHr > 0 && s.track[f.coolHr].v >= 34)) ids.push('cool');
+  if (any((s, f) => f.cat >= 6)) ids.push('cat5');
+  const mv = storms.reduce((a, b) => (b.peakV > a.peakV ? b : a)), ma = storms.reduce((a, b) => (b.ace > a.ace ? b : a)); if (mv !== ma) ids.push('ace');
+  if (env.basin !== 'atl') ids.push('names'); if (env.basin === 'nio') ids.push('monsoon');
+  return ids;
+}
+
+const art = new Map();
+function picture(stage, n) {
+  if (!art.has(n.id)) {
+    const lat = n.look.lat || 21, lon = -48;
+    art.set(n.id, stage.globe.snapshot(320, 180, { lon, lat, R: 180 / 9.6 * 57.3, x: 160, y: 90 }, { storms: [{ lat, lon, dir: 0.2, clock: 9 + n.id.length * 2.3, seed: (n.id.charCodeAt(0) % 10) / 10, ...n.look }], clouds: 0.8, time: 12, day: 0 }, 1.5).toDataURL('image/jpeg', 0.82));
+  }
+  return art.get(n.id);
+}
+export function noteCard(stage, n, fresh) { return `<article class="note ${fresh ? 'fresh' : ''}"><img src="${picture(stage, n)}" alt="" width="320" height="180"><div><h3>${esc(n.t)}</h3><p>${esc(n.b)}</p></div></article>`; }
+export function openNotes(stage) {
+  const h = have();
+  modal(`<h2>Field notes</h2><p class="sub">You have ${h.size} of ${NOTES.length}. Watch for these in a round, up to two at a time.</p><div class="notes">${NOTES.map((n) => (h.has(n.id) ? noteCard(stage, n) : `<article class="note locked"><div class="ph">${icon('lock')}</div><div><h3>${esc(n.t)}</h3><p>${esc(n.how)} to unlock.</p></div></article>`)).join('')}</div>`, 'wide');
+}

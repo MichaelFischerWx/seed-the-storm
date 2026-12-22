@@ -1,0 +1,88 @@
+/* main.js — boot, screens, home. */
+import { Stage } from './stage.js';
+import { Game, summary } from './game.js';
+import { Lab } from './lab.js';
+import { openNotes, have, NOTES } from './notes.js';
+import { readLink } from './share.js';
+import { loadMonth } from './sim/era5.js';
+import { integrate } from './sim/model.js';
+import { BASINS, MONTHS } from './sim/deal.js';
+import { facts, strength, fate } from './sim/story.js';
+import { packEnv, packMpi } from './sim/env.js';
+import { todayUTC, yesterday, rankFor } from './score.js';
+import { $, $$, icon, store, modal, track, toast, esc } from './ui/kit.js';
+
+const app = {
+  stage: null, game: null,
+  /* Swap screens: the CSS lays out the shell from data-screen alone. */
+  screen(name) {
+    const st = this.stage; document.body.dataset.screen = name; st.onTick = null; st.onTap = null; st.windows = []; st.sizeBoost = null; st.goal.clouds = 1;
+    for (const id of ['#panel', '#tools', '#bar']) { const e = $(id); if (id !== '#bar') e.replaceChildren(); e.scrollTop = 0; e.onclick = null; }
+    $('#live').textContent = '';
+  },
+  settle() { const r = $('#frame').getBoundingClientRect(); if (r.width > 10 && r.height > 10) this.stage.frame = { x: r.left, y: r.top, w: r.width, h: r.height }; },
+
+  home() {
+    if (this.game) this.game.over = true; this.game = null; const s = this.stage, S = store.get(), date = todayUTC(), done = S.daily && S.daily.date === date, st = S.streak, streak = st && (st.last === date || st.last === yesterday(date)) ? st.n : 0;
+    this.screen('home'); $('#bar').innerHTML = '';
+    let basin = S.basin || 'atl'; const n = have().size, best = (S.best || {});
+    $('#panel').innerHTML = `<h1>Seed the Storm</h1><p class="lede">Four young storms, one real ocean. Can you tell which one will grow the strongest?</p>
+      <button class="btn primary daily"><span><b>${done ? 'See today’s result' : 'Play today’s forecast'}</b><small>${done ? `${S.daily.score} points. New storms at midnight UTC` : `3 rounds, the same storms for everyone${streak > 1 ? `. ${streak}-day streak` : ''}`}</small></span>${icon('next')}</button>
+      <div class="season"><button class="btn sgo"><span><b>Play a season</b><small></small></span>${icon('next')}</button>
+        <div class="basins" role="radiogroup" aria-label="Ocean basin">${[...Object.values(BASINS).map((b) => [b.key, b.name]), ['mix', 'World tour']].map(([k, t]) => `<button role="radio" data-b="${k}">${t}</button>`).join('')}</div></div>
+      <div class="duo"><button class="btn lab"><span><b>Storm Lab</b><small>${(S.lab || []).length ? `${S.lab.length} of 4 experiments done` : 'New here? Grow one first'}</small></span></button><button class="btn notes-b"><span><b>Field notes</b><small>${n} of ${NOTES.length} found</small></span></button></div>
+      <p class="foot">Invented storms in real past weather. For real hurricanes, follow your official forecasts. <button class="link how">How it works</button></p>`;
+    const paint = () => { $$('[data-b]').forEach((b) => b.setAttribute('aria-checked', b.dataset.b === basin)); $('.sgo small').textContent = best[basin] ? `Your best: ${best[basin]} points` : basin === 'nio' ? '6 rounds, either side of the monsoon' : basin === 'mix' ? '6 rounds, a new ocean each time' : '6 rounds, June to November'; };
+    $('.basins').onclick = (e) => { const b = e.target.closest('[data-b]'); if (b) { basin = b.dataset.b; store.set({ basin }); paint(); } }; paint();
+    $('.daily').onclick = () => (done ? this.recap(S.daily) : this.play('daily')); $('.sgo').onclick = () => this.play(Game.season(this, basin)); $('.lab').onclick = () => new Lab(this).start(); $('.notes-b').onclick = () => openNotes(s); $('.how').onclick = about;
+    s.tracks = []; s.setMarks([]); s.wind = false; s.interactive = false; s.setMode('sat'); s.goal.night = 1; s.drift = -1.1; s.goal.dim = 1;
+    s.storms = [[23, -58, 138, 0.2, 5], [16, -36, 62, 0.62, 12], [16, -113, 100, 0.8, 9], [21, 134, 150, 0.45, 4], [15, 158, 75, 0.9, 14], [16, 87, 85, 0.3, 14], [32, -72, 55, 0.7, 26], [18, -148, 110, 0.55, 6]].map(([lat, lon, v, seed, shear]) => ({ lat, lon, v, seed, shear, dir: 0.2, life: 1, clock: seed * 40 }));
+    this.settle(); const small = innerWidth < 900; s.fly({ globe: small ? 1.16 : 1.02, lon: s._drawn ? s.cam.lon : -62, lat: 17, dx: small ? 0 : 0.03, dy: small ? 0.04 : 0 }, 1800);
+    // Warm up round one once the page is quiet, unless the player asked to save data.
+    clearTimeout(this.warm); if (!done && !(navigator.connection && navigator.connection.saveData)) this.warm = setTimeout(() => { if (!this.game) { this.ready = Game.daily(this); this.ready.prepare(0).catch(() => {}); } }, 2500);
+  },
+  play(g) { clearTimeout(this.warm); if (g === 'daily') { const d = store.get().daily, done = d && d.date === todayUTC(); if (done) return this.recap(d); g = this.ready && this.ready.date === todayUTC() ? this.ready : Game.daily(this); this.ready = null; } if (this.game) this.game.over = true; this.game = g; g.start(); },
+  recap(d) {
+    summary(this, { label: 'Daily', mode: 'daily', date: d.date, rows: d.rows, score: d.score, bonus: d.bonus, title: rankTitle(d), best: d.score, isBest: false, practice: false, top: { s: { peakV: Math.max(...d.rows.map((r) => r.best)), look: 0.4 } } });
+    $('.go').insertAdjacentHTML('afterbegin', '<button class="btn again">Practice it</button>'); $('.again').onclick = () => this.play(Game.daily(this, true));
+  },
+  confirmQuit(g) {
+    const d = modal(`<h2>Leave this game?</h2><p>${g.mode === 'daily' && !g.practice ? 'Today’s forecast will start over from round one.' : 'Your score for this game will not be saved.'}</p><div class="go"><button class="btn" data-close>Keep playing</button><button class="btn primary" id="lv">Leave</button></div>`, 'small');
+    $('#lv', d).onclick = () => { d.close(); this.home(); };
+  },
+
+  /* A shared link regrows one storm and lets you watch it. */
+  async watch(q) {
+    const s = this.stage, B = BASINS[q.basin]; this.screen('loading'); track('shared_open', { kind: 'storm', basin: q.basin }); s.goal.night = 0; s.drift = 0;
+    $('#bar').innerHTML = `<button class="icon-btn" id="quit" aria-label="Back to menu">${icon('close')}</button><div class="where"><b>Shared storm</b></div>`; $('#quit').onclick = () => { if (this.game) this.game.over = true; this.home(); };
+    $('#panel').innerHTML = `<div class="load"><h2>Someone grew this storm</h2><p class="sub">Loading ${MONTHS[q.month]} ${q.year}.</p><progress max="1" value="0"></progress></div>`; this.settle(); s.fly({ lon: B.view[0], lat: B.view[1], half: B.view[2] }, 1200);
+    try {
+      const env = await loadMonth(q.year, q.month, (k) => { const b = $('.load progress'); if (b) b.value = k; }); env.basin = q.basin; env.atlantic = q.basin === 'atl'; env.start = Math.min(env.nDays - 1, q.day - 1);
+      const st = { ...integrate(env, { lat: q.lat, lon: q.lon }), i: 0, letter: 'S', name: 'This storm', mid: 'this storm', look: 0.42 }; if (st.track.length < 6) throw new Error('empty track');
+      const g = this.game = new Game(this); Object.assign(g, { mode: 'watch', i: 0, rounds: [0], pick: 0, call: 0, R: { env, storms: [st], F: [facts(st)], basin: B, date: new Date(Date.UTC(q.year, q.month - 1, env.start + 1)) } });
+      s.setEnv(env, packEnv(env, 17), packMpi(env));
+      g.race({ done: () => { this.screen('plant'); $('#panel').innerHTML = `<div class="head"><h2>It peaked as a ${esc(strength(st.peakV, B.term))}</h2><p class="sub">${esc(fate(st, facts(st)))} Think you can spot the next one?</p></div><div class="go"><button class="btn rp">Watch again</button><button class="btn primary pl">Play today’s forecast</button></div>`; this.settle(); g.park(st); $('.rp').onclick = () => this.watch(q); $('.pl').onclick = () => this.play('daily'); } });
+    } catch (e) { console.error(e); toast('That storm could not be loaded'); this.home(); }
+  },
+};
+const rankTitle = (d) => rankFor(d.score, d.rows.length);
+
+function about() {
+  modal(`<h2>How it works</h2>
+    <p><b>The weather is real.</b> Winds and wind shear come from the ERA5 reanalysis for a random date between 1991 and 2020, over that month’s ocean potential. The real storms of the day have been smoothed out of the winds. The storms themselves are invented, and so are their names.</p>
+    <p><b>The storms follow physics.</b> Each one drifts with the real steering winds, plus the slight northwest pull every cyclone feels. Its strength follows a simplified LGEM, an intensity model forecasters use in operations: warm water builds a storm, shear and land tear it down.</p>
+    <p><b>The pictures are drawn, not photographed.</b> Your device paints the clouds live from each storm’s strength, shear and surroundings. Shear direction is a typical one for the region, because the data holds only its strength. Rotation is slowed down so you can see it.</p>
+    <h3>Scoring</h3><p>100 points for picking the strongest storm, or part of that for coming close. 50 for its exact peak category, 25 if you are one off. You can double one round per game. Each unused recon flight is worth 15.</p>
+    <h3>Credits</h3><p>Contains modified Copernicus Climate Change Service information (ERA5). Real storm statistics from IBTrACS. Imagery base from NASA Blue Marble and Black Marble. Coastlines from Natural Earth. Intensity model after DeMaria (2009) and Kaplan and DeMaria (1995).</p>`);
+}
+
+function boot() {
+  try { app.stage = new Stage($('#sky'), $('#ink'), $('#marks')); } catch (e) {
+    console.error(e); document.body.dataset.screen = 'nogl'; $('#panel').innerHTML = '<h1>Seed the Storm</h1><p class="lede">This game draws its storms with WebGL 2, and it could not start here. Try a recent version of Chrome, Safari, Firefox or Edge, with hardware acceleration turned on.</p>'; return;
+  }
+  window.__app = app; app.stage.globe.load('assets/earth/').catch((e) => console.warn('base map:', e));
+  const q = readLink(location.hash); if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  if (q && !q.old) app.watch(q); else { app.home(); if (q) toast('That link is from an older version. Here is today’s game instead', 4500); }
+  addEventListener('hashchange', () => { const l = readLink(location.hash); if (l && !l.old) { history.replaceState(null, '', location.pathname + location.search); if (app.game) app.game.over = true; app.watch(l); } });
+}
+boot();
