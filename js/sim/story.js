@@ -14,9 +14,11 @@ export const catLabel = (v) => CAT_NAME[catIndex(v)];
 
 /* First hour of the first unbroken 12 h in which `test` holds, or -1. */
 function spell(T, test) { let run = 0; for (let h = 0; h < T.length; h++) { run = test(T[h]) ? run + 1 : 0; if (run === 12) return h - 11; } return -1; }
-const KEYS = ['shear', 'rh', 'mpi', 'hm', 'gm', 'ut'];
-const typical = (a) => { const e = { lf: 0 }; for (const k of KEYS) e[k] = avg(a, (p) => p[k]); return e; };
-const FAIR = { shear: 10, rh: 68, mpi: 140, hm: 40, gm: 6, ut: 5, lf: 0 };
+const KEYS = ['shear', 'rh', 'mpi', 'hm', 'gm', 'ut', 'chill'];
+const typical = (a) => { const e = { lf: 0 }; for (const k of KEYS) e[k] = avg(a, (p) => p[k] || 0); return e; };
+/* Another storm of the round, by its place in it. */
+const other = (s, id) => (s.kin && s.kin[id]) || 'another storm';
+const FAIR = { shear: 10, rh: 62, mpi: 140, hm: 40, gm: 6, ut: 5, chill: 0, lf: 0 };
 
 export function facts(s) {
   const T = s.track, pk = s.peakHr, up = T.slice(0, Math.max(6, pk + 1)), after = T.slice(pk, pk + 37), water = up.filter((p) => p.lf < 0.3);
@@ -28,6 +30,7 @@ export function facts(s) {
     peak: kt5(s.peakV), cat: catIndex(s.peakV), pk, upShear: mean.shear, upRh: mean.rh, upMpi: mean.mpi,
     ri: Math.round(ri), riHr, landHr: land, landV: land > 0 ? T[land - 1].v : land === 0 ? T[0].v : 0, coolHr: cool, turnHr: turn, days: (T.length - 1) / 24,
     shearHr: spell(T, (p) => p.shear >= 25 && p.lf < 0.4), dryHr: spell(T, (p) => p.rh < 38 && p.lf < 0.4), wakeHr: spell(T, (p) => p.v >= 64 && p.lf < 0.1 && p.mpi > 90 && wake(p.v, p) < 0.62),
+    pairHr: spell(T, (p) => p.push >= 1.2 && p.v >= 30), trailHr: spell(T, (p) => p.chill >= 0.35 && p.v >= 40 && p.lf < 0.1), ercHr: T.findIndex((p) => p.erc >= 0),
     ceiling: Math.max(...up.map((p) => (p.mpi > 0 ? p.v / p.mpi : 0))),
   };
   // What stopped it. Average the conditions before the peak and after it, then
@@ -37,7 +40,9 @@ export function facts(s) {
   const cause = [['shear', drop('shear')], ['dry', drop('rh')], ['cool', late.mpi < was.mpi - 10 ? drop('mpi') : 0], ['wake', s.peakV >= 64 && wake(s.peakV, late) < 0.75 ? drop('hm', 'gm', 'ut') : 0]].sort((x, y) => y[1] - x[1])[0];
   f.after = { ...late, maxShear: Math.max(...after.map((p) => p.shear)), minRh: Math.min(...after.map((p) => p.rh)), minMpi: Math.min(...(wet.length ? wet : after).map((p) => p.mpi)), slower: late.ut < was.ut * 0.8 };
   f.before = was; const left = T.length - 1 - pk;
-  f.stop = s.end === 'left-basin' && left < 30 ? 'basin' : s.end === 'left-map' && left < 30 ? 'north' : al > 0.22 ? 'land' : s.end === 'horizon' && left < 8 ? 'time' : cause[1] < 5 ? 'ceiling' : cause[0];
+  const trail = cause[0] === 'cool' && late.chill - was.chill > 0.25 && 0.146 * (late.chill - was.chill) * was.mpi > 0.5 * (was.mpi - late.mpi), swap = f.ercHr >= 0 && f.ercHr >= pk - 14 && f.ercHr <= pk + 2;
+  f.trailBy = trail ? (after.find((p) => p.chill > 0.25) || {}).chillBy : -1;
+  f.stop = s.end === 'merged' && left < 30 ? 'merged' : s.end === 'left-basin' && left < 30 ? 'basin' : s.end === 'left-map' && left < 30 ? 'north' : al > 0.22 ? 'land' : s.end === 'horizon' && left < 8 ? 'time' : swap && cause[1] < 12 ? 'eyewall' : cause[1] < 5 ? 'ceiling' : trail ? 'trail' : cause[0];
   return f;
 }
 
@@ -51,6 +56,9 @@ export function fate(s, f = facts(s)) {
     case 'dry': return early ? `${n} started out in dry air, with humidity near ${Math.round(A.rh)}%, and its thunderstorms never took hold.` : A.minRh >= 55 ? `After ${d}, ${mid} left the moistest air behind. With humidity down to ${Math.round(A.minRh)}% and ${Math.round(A.maxShear)} kt of shear, it could not hold its strength.` : `After ${d}, ${mid} ran into dry air. Humidity fell to ${Math.round(A.minRh)}%, and shear carried that air into the core.`;
     case 'cool': return early ? `${n} formed over water too cool to feed it.` : A.minMpi < 70 ? `${n} moved over cool water after ${d}, where the ocean could no longer feed it.` : `After ${d}, ${mid} left water that could support ${kt5(f.before.mpi)} kt for water that could support only ${kt5(A.mpi)} kt.`;
     case 'wake': return early ? `${n} sat over a thin layer of warm water and soon stirred up the cold water below.` : A.slower && A.ut < 4.2 ? `After ${d}, ${mid} slowed to about ${Math.round(A.ut * MS_KT)} kt and stirred up cold water from below, cooling its own supply.` : `After ${d}, ${mid} crossed a thinner layer of warm water and stirred up the cold water beneath it.`;
+    case 'merged': return `${n} drifted too close to ${other(s, s.into)} on ${day(s.track.length)} and was absorbed by it.`;
+    case 'trail': return `After ${d}, ${mid} crossed the cold wake that ${other(s, f.trailBy)} had left behind, and the water there had less heat to give.`;
+    case 'eyewall': return `${n} peaked on ${d}, just as a second eyewall formed and began to choke off the first. It never got all the way back.`;
     case 'basin': return `${n} crossed Central America and left the Atlantic on ${day(s.track.length)}.`;
     case 'north': return `${n} raced north into the mid-latitudes and left the tropics behind.`;
     case 'time': return `${n} was still going strong when the 15-day forecast window closed.`;
@@ -78,8 +86,12 @@ export function events(s, term) {
   if (f.shearHr > 0 && T[f.shearHr].v >= 40) out.push({ hr: f.shearHr + 4, k: 'shear', t: `${n} hits strong shear`, d: `${Math.round(T[Math.min(T.length - 1, f.shearHr + 4)].shear)} kt is tilting the storm` });
   if (f.dryHr > 0 && T[f.dryHr].v >= 45) out.push({ hr: f.dryHr + 2, k: 'dry', t: `${n} pulls in dry air`, d: `Humidity ${Math.round(T[Math.min(T.length - 1, f.dryHr + 2)].rh)}%` });
   if (f.wakeHr > 0) out.push({ hr: f.wakeHr, k: 'wake', t: `${n} is churning up cold water`, d: `Moving at only ${Math.round(T[f.wakeHr].ut * MS_KT)} kt` });
+  if (f.pairHr >= 0 && f.pairHr < T.length - 6) { const h = Math.max(6, f.pairHr), by = T[h].pushBy; out.push({ hr: h, k: 'pair', pair: [s.i, by].sort().join(), t: `${n} and ${other(s, by)} swing each other around`, d: 'Storms this close steer each other' }); }
+  if (f.trailHr > 0) out.push({ hr: f.trailHr, k: 'trail', t: `${n} crosses the cold wake of ${other(s, T[f.trailHr].chillBy)}`, d: `The water is ${T[f.trailHr].chill.toFixed(1)} °C cooler there` });
+  if (f.ercHr > 0) out.push({ hr: f.ercHr + 6 < T.length ? f.ercHr + 6 : f.ercHr, k: 'erc', t: `${n} grows a second eyewall`, d: 'The new ring chokes off the old one' });
   if (f.coolHr > 0 && T[f.coolHr].v >= 40) out.push({ hr: f.coolHr, k: 'cool', t: `${n} reaches cool water` });
   if (s.end === 'dissipated') out.push({ hr: T.length - 1, k: 'end', t: `${n} dissipates` });
+  if (s.end === 'merged') out.push({ hr: T.length - 1, k: 'end', t: `${other(s, s.into)} absorbs ${n}`.replace(/^a/, 'A') });
   if (s.end === 'left-basin') out.push({ hr: T.length - 1, k: 'end', t: `${n} crosses into the Pacific` });
   return out.map((e) => ({ ...e, s }));
 }

@@ -1,6 +1,6 @@
 /* deal.js — basins, where storms tend to form, and how a round is dealt. */
 import { bilinear, yearsFor, loadMonth } from './era5.js';
-import { integrate, ventilation, kt5, RACE_DAYS } from './model.js';
+import { integrate, grow, draw, ventilation, kt5, RACE_DAYS } from './model.js';
 
 export const MONTHS = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const MON = MONTHS.map((m) => m.slice(0, 3));
@@ -80,6 +80,11 @@ function candidate(r, env, basin) {
 const GENESIS_VENT = 0.16;
 const apart = (a, b) => Math.hypot(a.lat - b.lat, (a.lon - b.lon) * Math.cos((a.lat * Math.PI) / 180));
 
+/* How big a storm looks, relative to an average one: tiny to sprawling, larger on
+ * average in the West Pacific and smaller in the East. For the pictures only. */
+const GIRTH = { atl: 1, epac: 0.85, wpac: 1.1, nio: 0.92 };
+export const sizeOf = (seed, basin) => GIRTH[basin] * Math.max(0.7, Math.min(1.4, Math.exp(0.36 * (draw(seed, 90) + draw(seed, 91) + draw(seed, 92) - 1.5))));
+
 /* Which year-month and start day. Dates come from what the pack holds, and the
  * start leaves 15 days of the same month ahead of it. */
 export async function drawDate(r, month) {
@@ -117,7 +122,7 @@ export async function dealRound(r, key, month, onProgress) {
   pick.env.start = pick.start; return pick;
 }
 function tryDeal(r, env, basin, n) {
-  const tricky = r() < 0.2;
+  const tricky = r() < 0.2, goal = 78 + 72 * r();            // the winner's peak to aim for, so no one category is a safe call
   const pool = [];
   for (let t = 0; t < 900 && pool.length < 26; t++) {
     const c = candidate(r, env, basin); if (!c || pool.some((p) => apart(p.seed, c) < 1.5)) continue;
@@ -129,17 +134,28 @@ function tryDeal(r, env, basin, n) {
     pool.push(res);
   }
   if (pool.length < n) return [];
-  let best = null;
-  for (let t = 0; t < 70; t++) {
-    const set = []; for (let k = 0; k < 40 && set.length < n; k++) { const c = pick(r, pool); if (!set.includes(c) && set.every((s) => apart(s.seed, c.seed) > (k < 25 ? 7 : 4.5))) set.push(c); }
-    if (set.length < n) { if (!best || set.length > best.set.length) best = { set, q: -9 }; continue; }
+  // How good a foursome is to play, 0 to about 3.5.
+  const merit = (set, whim) => {
     const pk = set.map((s) => kt5(s.peakV)).sort((a, b) => b - a), first = set.map((s) => s.track[0]);
     const win = set.reduce((a, b) => (b.peakV > a.peakV ? b : a));
     const calm = Math.min(...first.map((p) => p.shear)), trap = (win.track[0].shear > calm + 4) === tricky ? 1 : 0;
-    const q = 0.9 * Math.min(1, pk[0] / 115) + 0.7 * Math.min(1, (pk[0] - pk[1]) / 15) + 0.25 * Math.min(1, (pk[1] - pk[3]) / 35) + 0.45 * Math.min(1, pk[2] / 70) + 0.3 * trap + 0.6 * r();
-    if (!best || q > best.q) best = { set, q };
+    return 1.3 * (1 - Math.min(1, Math.abs(pk[0] - goal) / 55)) + 0.7 * Math.min(1, (pk[0] - pk[1]) / 15) + 0.25 * Math.min(1, (pk[1] - pk[3]) / 35) + 0.45 * Math.min(1, pk[2] / 70) + 0.3 * trap + 0.6 * whim;
+  };
+  const sets = [];
+  for (let t = 0; t < 70; t++) {
+    const set = []; for (let k = 0; k < 40 && set.length < n; k++) { const c = pick(r, pool); if (!set.includes(c) && set.every((s) => apart(s.seed, c.seed) > (k < 25 ? 7 : 4.5))) set.push(c); }
+    if (set.length < n) continue;
+    const whim = r(); sets.push({ set, whim, q: merit(set, whim) });
   }
-  // Label west to east so A..D reads across the map.
-  const set = best.set.slice().sort((a, b) => a.seed.lon - b.seed.lon);
-  return set.map((res, i) => ({ ...res, i, letter: 'ABCD'[i], name: pick(r, NAMES[i]), look: r() }));
+  // The pool was grown one storm at a time. Together, neighbors steer and chill each
+  // other, so regrow the best few as a group and choose on what really happens.
+  let best = null;
+  for (const { set, whim } of sets.sort((a, b) => b.q - a.q).slice(0, 4)) {
+    const seeds = set.map((s) => s.seed).sort((a, b) => a.lon - b.lon), G = grow(env, seeds);   // west to east, so A..D reads across the map
+    if (G.some((s) => s.track.length < 40)) continue;
+    const q = merit(G, whim); if (!best || q > best.q) best = { G, q };
+  }
+  if (!best) return [];
+  const names = best.G.map((_, i) => pick(r, NAMES[i]));
+  return best.G.map((res, i) => ({ ...res, i, letter: 'ABCD'[i], name: names[i], kin: names, look: r(), size: sizeOf(res.seed, basin.key) }));
 }

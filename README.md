@@ -79,6 +79,9 @@ infrared view. The storm's structure follows its state, loosely after the Dvorak
   forming eye. **Major:** a clear, round eye in cold, smooth cloud.
 - **Shear** pushes the overcast downshear-left and exposes the center, using the real shear
   direction at the storm. A **dried-out core** loses cloud and symmetry.
+- **Eyewall replacement** shows as a second ring closing in on the first, with a gap between
+  them, and leaves a wide eye behind. Storms also come in different sizes and grow with age
+  and latitude; that part is for the pictures only.
 - **Land and cool water** warm the cloud tops and thin the storm. Poleward storms stretch out.
 
 The clouds between the storms follow the data too: moist air fills in and dry air stays
@@ -86,8 +89,9 @@ clear. Rotation is slowed down so it can be seen, which the game says. Storms ar
 
 ## Physics
 
-- **Track.** Beta-and-advection. The storm rides 0.81·V850 + 0.19·V200 plus 1.17 m/s of beta
-  drift toward 280°. Midpoint steps of 3 hours, on daily winds.
+- **Track.** Beta-and-advection. The storm rides a deep-layer wind (0.14·V850 + 0.38·V700 +
+  0.10·V500 + 0.18·V400 + 0.07·V200) plus a beta drift of 1.8 m/s west and 0.3 m/s north,
+  whose westward part is halved by 35°N. Midpoint steps of 3 hours, on daily winds.
 - **Intensity.** FAST (Emanuel 2017, *Nat. Hazards* 88, 779–796), two coupled equations for
   the wind `V` and the moisture of the storm's core `m`, stepped hourly:
 
@@ -102,17 +106,27 @@ clear. Rotation is slowed down so it can be seen, which the game says. Storms ar
   itself. Over land the wind decays after Kaplan and DeMaria (1995).
 
   The equations, the ocean term and h, ε and κ are as published. Four things are not: `χ`
-  varies with humidity (it equals the paper's constant, 2.2, at 60%), the exchange
-  coefficient is 1.1 × 10⁻³ rather than 1.2 × 10⁻³, the pack's potential intensity is scaled
-  by 1.3, and shear has a floor of 1.2 m/s. Those were set by the fit described below.
+  varies with humidity (1.55 at 60%, where the paper uses a constant 2.2), the exchange
+  coefficient is 1.05 × 10⁻³ rather than 1.2 × 10⁻³, the pack's potential intensity is scaled
+  by 1.35, and shear has a floor of 1.6 m/s. Those were set by the fit described below.
+- **Eyewall replacement.** After 20 to 60 hours at 100 kt or more in under 20 kt of shear, a
+  second eyewall forms and for 36 hours cuts the storm's heat supply, by up to 35%. The
+  waiting time is drawn from the storm's birthplace, so when it happens is luck, as it nearly
+  is in real forecasts. The settings come from best tracks: 27% of real storms that reached
+  115 kt weakened by 10 kt or more over open water and then won it back. The model gives 29%
+  with these cycles and 16% without.
+- **Neighbors.** Storms within 1,400 km push each other counter-clockwise, by an
+  amount measured from real pairs: about 1.5 m/s at 870 km from a 65 kt storm, more when
+  closer or stronger. A storm also leaves a cold wake, up to about 1.5 °C, that fades over about
+  12 days, and another storm crossing it loses about 15% of its potential intensity per
+  degree. Two storms that come within 250 km merge.
 - **Birthplaces.** Seeds are drawn from climatological hot spots, then thinned with a
   ventilation index (Tang and Emanuel 2012), because real storms form where shear and dry
   air do about a third of the damage they do at a random warm spot.
 - **Deterministic.** The same date and place always grow the same storm, so the daily is
   fair and a shared link replays exactly. A storm takes under 1 ms.
-- **Not modeled:** eyewall cycles, trough interaction, changes in size, storm-to-storm
-  effects, and the storm's strength feeding back on its track. This is a teaching game, not
-  guidance.
+- **Not modeled:** trough interaction, any effect of a storm's size on its strength, and a
+  storm's strength feeding back on its own track. This is a teaching game, not guidance.
 
 ### How good is it?
 
@@ -120,13 +134,29 @@ The constants were fitted to real storms from even years (IBTrACS, June to Decem
 1991–2020, four basins). `migrate/validate_model.mjs` then grows each storm from its first
 35 kt fix, using nothing about the real storm after that. For the 826 storms of odd years:
 
-| | Before (LGEM) | Now (FAST) |
+| | Previous version | This version |
 |---|---|---|
-| Track error at 48 / 120 h | 443 / 856 km | 355 / 726 km |
-| Wind error at 48 / 120 h | 23 / 32 kt | 21 / 27 kt |
-| Peak wind, correlation with reality | 0.52 | 0.67 |
-| Peak wind, 50th / 90th percentile (real: 70 / 130 kt) | 62 / 101 kt | 66 / 120 kt |
-| 24 h periods with rapid intensification (real: 7.9%) | 2.9% | 7.0% |
+| Track error at 48 / 72 / 120 h | 377 / 546 / 895 km | 265 / 382 / 643 km |
+| Wind error at 48 / 120 h | 21 / 27 kt | 21 / 25 kt |
+| Peak wind, correlation with reality | 0.67 | 0.70 |
+| The same, Atlantic only | 0.56 | 0.65 |
+| Peak wind, 50th / 90th percentile (real: 70 / 130 kt) | 66 / 120 kt | 72 / 121 kt |
+| 24 h periods with rapid intensification (real: 7.9%) | 7.0% | 6.9% |
+
+Both track rows use winds with the real storms removed. That matters: ERA5 contains the real
+storms, and a vortex tows whatever sits inside it, so the previous version looked better than
+it was (355 km at 48 h) when tested on winds that still held them. Its wind and peak rows were
+scored that way and are flattered too.
+
+What was tried for this version, scored on the same held-out years:
+
+| Idea | Effect | Kept |
+|---|---|---|
+| Deep-layer steering | 72 h track error 546 → 380 km | yes |
+| Neighbors steering each other | 72 h track error −4% for the 96 storms with a neighbor within 1,300 km, −13% for the 32 within 900 km | yes |
+| Crossing cold wakes | wind errors 0.1–0.5 kt smaller for storms that crossed one | yes, small |
+| Eyewall replacement | no change in error, realistic weaken-and-recover cycles | yes |
+| Daily instead of monthly potential intensity | peak correlation 0.755 → 0.764 on real tracks | no, not worth the data |
 
 This is not a forecast score: the weather comes from reanalysis, so the model knows the
 winds that actually followed.
@@ -137,20 +167,20 @@ temperature (DeMaria and Kaplan 1994) and a typical tropical ocean.
 ## Data
 
 `data/` holds June to December 1991–2020, 0–60°N, all longitudes. A round downloads one
-month, about 3 MB.
+month: 0.8 MB the first time, about 0.4 MB after that.
 
 | Folder | What | Built by (in [`migrate/`](migrate/)) |
 |---|---|---|
-| `steeru`, `steerv` | Daily steering wind, 1° (ERA5) | `build_nh_pack.py` |
-| `air` | Daily 200–850 hPa shear vector and 600 hPa humidity, 2° (ERA5) | `build_physics_pack.py` |
+| `air` | Daily steering wind, 200–850 hPa shear vector and 600 hPa humidity, 2° (ERA5) | `build_physics_pack.py` |
 | `ocean` | Monthly mixed-layer depth and stratification, 1° (NOAA UFS replay) | `build_physics_pack.py` |
 | `mpi` | Potential intensity for each month, 1° (ERA5) | `build_mpi_pack.py` |
 | `sst`, land mask | Monthly SST climatology, 0.1° land mask | `build_nh_pack.py`, `build_landmask.py` |
 | `climo.json` | IBTrACS percentiles for the debrief | `build_climo_percentiles.py` |
-| `shear` | Shear strength for the previous version of the game. Not used by this one; safe to delete (264 MB) once this one is live | `build_nh_pack.py` |
+| `shear`, `steeru`, `steerv` | Used by the previous version of the game, not by this one; safe to delete (780 MB) once this one is live | `build_nh_pack.py` |
 
-The vortices of real storms are smoothed out of the winds, so they do not disturb the
-invented ones. The dealer only draws months listed in `data/manifest.json`, so a smaller
+The real storms of each day are taken out of the winds and humidity (`build_physics_pack.py`
+subtracts the mean circulation and the moist core around every best-track position), so they
+do not disturb the invented ones. The dealer only draws months listed in `data/manifest.json`, so a smaller
 pack works for testing. Point elsewhere with `window.SEEDSTORM_DATA = { base: 'https://…' }`.
 
 `assets/earth/` is built by `migrate/build_earth.py` from NASA Blue Marble, NASA Black

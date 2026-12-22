@@ -1,7 +1,7 @@
 /* game.js — the forecast shift: brief -> race -> debrief, then the summary. */
 import { loadClimo } from './sim/era5.js';
 import { integrate, whatIf, headingAt, kt5, catIndex, RACE_DAYS, landFraction } from './sim/model.js';
-import { BASINS, MONTHS, MON, rng, dealRound, seasonOf, isWarmOcean, grid3 } from './sim/deal.js';
+import { BASINS, MONTHS, MON, rng, dealRound, seasonOf, isWarmOcean, grid3, sizeOf } from './sim/deal.js';
 import { facts, fate, whyWinner, events, strength } from './sim/story.js';
 import { stormAt } from './stage.js';
 import { raceChart } from './ui/chart.js';
@@ -103,7 +103,7 @@ export class Game {
     this.paintTools = paint; paint();
   }
   stamp(d, names = MONTHS) { const s = $('#stamp'); if (s) s.textContent = `${d.getUTCDate()} ${names[d.getUTCMonth() + 1]} ${d.getUTCFullYear()}`; }
-  poses(hr, storms = this.R.storms) {
+  poses(hr, storms = this.R.storms.concat(this.R.extra || [])) {
     return storms.map((s, k) => { const old = this.stage.storms[k]; return { ...stormAt(s, hr), clock: old && old.seed === s.look ? old.clock : s.look * 40 }; });
   }
   marks(storms = this.R.storms) {
@@ -115,7 +115,7 @@ export class Game {
   brief() {
     const { app, stage, R } = this, { storms, basin, env } = R;
     app.screen('brief'); this.bar(); this.pick = -1; this.call = 0; this.useDouble = false; this.dayTo = 0; this.flown = this.flown && this.flown.i === this.i ? this.flown : { i: this.i, set: new Set() };
-    const now = storms.map((s) => ({ p: s.track[2], h: headingAt(env, env.start, s.seed.lat, s.seed.lon) }));
+    const now = storms.map((s) => ({ p: s.track[2], h: headingAt(env, env.start, s.seed.lat, s.seed.lon, storms.filter((q) => q !== s).map((q) => ({ ...q.seed, v: 35 }))) }));
     $('#panel').innerHTML = `
       <div class="head"><h2>Which storm will grow the strongest?</h2><p class="sub"><span id="stamp"></span>. <span class="lg">Real weather, invented storms. </span>The race runs up to 15 days.</p></div>
       <div class="storms" role="radiogroup" aria-label="Pick a storm"><div class="cols" aria-hidden="true"><span></span><span>Shear</span><span>Humidity</span><span>Ocean limit</span><span>Moving</span></div>
@@ -159,7 +159,7 @@ export class Game {
         <div class="gauge"><i></i><u></u>${i === this.pick && this.call ? `<q style="left:${callPos(this.call)}%" title="Your call"></q>` : ''}</div></div></div>`).join('')}</div>`;
     this.tools(); $('#tools').insertAdjacentHTML('beforeend', `<div class="time"><div><b id="day">Day 0</b><span id="stamp"></span></div><button class="icon-btn" id="pp" aria-label="Pause">${icon('pause')}</button><button class="icon-btn txt" id="spd" aria-label="Playback speed">1×</button><button class="icon-btn" id="skip" aria-label="Skip to the result">${icon('skip')}</button></div>`);
     this.marks(); app.settle();
-    let hr = 0, play = true, speed = 1, slow = 0, slowed = 0, hold = 0, finished = false; const seen = new Set(), ev = storms.flatMap((s, i) => events(s, basin.term).map((e) => ({ ...e, i }))).sort((a, b) => a.hr - b.hr);
+    let hr = 0, play = true, speed = 1, slow = 0, slowed = 0, hold = 0, finished = false; const seen = new Set(), ev = storms.flatMap((s, i) => events(s, basin.term).map((e) => ({ ...e, i }))).sort((a, b) => a.hr - b.hr).filter((e, k, all) => !e.pair || all.findIndex((q) => q.pair === e.pair) === k);
     const lanes = $$('.lane'), refs = lanes.map((l) => ({ kt: $('.kt b', l), ct: $('.ct', l), bar: $('.gauge i', l), pk: $('.gauge u', l), l }));
     stage.windows = lanes.map((l, i) => ({ el: $('.win', l), storm: () => stage.storms[i], ax: innerWidth < 900 ? 0.5 : 0.31, ay: innerWidth < 900 ? 0.46 : 0.5, fit: innerWidth < 900 ? 1.05 : 1, round: 14, span: 10 }));
     const finish = () => { if (finished) return; finished = true; stage.onTick = null; opts.done ? opts.done() : this.debrief(); };
@@ -172,8 +172,8 @@ export class Game {
       if (play) hr = Math.min(end, hr + (dt / 1000) * 10.5 * speed * boost);
       stage.view.day = hr / 24; stage.storms = this.poses(hr);
       stage.tracks = storms.map((s, i) => ({ pts: s.track, upto: Math.min(hr, s.track.length - 1), color: STORM[s.i], width: i === this.pick ? 3.2 : 2.2, alpha: 0.95 }));
-      let top = 0; stage.storms.forEach((p, i) => { if (p.peak > stage.storms[top].peak + 0.5) top = i; });
-      stage.storms.forEach((p, i) => {
+      const P = stage.storms.slice(0, storms.length); let top = 0; P.forEach((p, i) => { if (p.peak > P[top].peak + 0.5) top = i; });
+      P.forEach((p, i) => {
         const r = refs[i], m = this.mk[i]; m.lat = p.lat; m.lon = p.lon; m.el.classList.toggle('gone', p.life < 0.05); if (hr > 0 && i === this.pick) m.el.classList.add('on');
         const v = p.life < 0.05 ? 0 : kt5(p.v); if (r.v !== v) { r.v = v; r.kt.textContent = v || '–'; r.ct.textContent = v ? strength(p.v, basin.term) : `Gone. Peaked at ${kt5(p.peak)} kt`; r.bar.style.width = `${(Math.min(165, v) / 165) * 100}%`; r.bar.style.background = catColor(p.v); r.l.classList.toggle('gone', !v); }
         r.pk.style.left = `${(Math.min(165, p.peak) / 165) * 100}%`;
@@ -181,7 +181,7 @@ export class Game {
       if (!solo && top !== lead && hr > 18) { lead = top; lanes.forEach((l, i) => l.classList.toggle('lead', i === top)); }
       $('#day').textContent = `Day ${Math.floor(hr / 24) + 1}`; this.stamp(new Date(+R.date + hr * 36e5), MON);
       for (const e of ev) if (hr >= e.hr && !seen.has(e)) { seen.add(e); if (hr - e.hr < 12) { this.say(e); if (e.big && slowed < 3 && speed < 2) { slow = 1500; slowed++; } } }
-      camT -= dt; if (!stage.free && camT <= 0 && !stage.trip) { camT = 1600; const live = stage.storms.filter((p) => p.life > 0.3); if (live.length) stage.fly({ points: live.flatMap((p) => [[7, 0], [-7, 0], [0, 9], [0, -9]].map(([a, b]) => ({ lat: p.lat + a, lon: p.lon + b }))), pad: 16, max: innerWidth < 900 ? 13 : 24 }, 1500); }
+      camT -= dt; if (!stage.free && camT <= 0 && !stage.trip) { camT = 1600; const live = P.filter((p) => p.life > 0.3); if (live.length) stage.fly({ points: live.flatMap((p) => [[7, 0], [-7, 0], [0, 9], [0, -9]].map(([a, b]) => ({ lat: p.lat + a, lon: p.lon + b }))), pad: 16, max: innerWidth < 900 ? 13 : 24 }, 1500); }
       if (hr >= end) { hold += dt; if (hold > 1300) finish(); }
     };
   }
@@ -237,14 +237,14 @@ export class Game {
   plant(beat) {
     const { app, stage, R } = this, { env, basin } = R; app.screen('plant'); if (this.chart) this.chart.destroy();
     stage.windows = []; stage.tracks = []; stage.setMarks([]); stage.storms = []; stage.view.day = 0; this.dayTo = 0;
-    $('#panel').innerHTML = `<div class="head"><h2>Plant your own storm</h2><p class="sub">Same date, same weather. Tap warm, open ocean to place it, then see if it can beat <b>${beat} kt</b>.</p></div><p class="spot sub"></p><div class="go"><button class="btn bk">Back to results</button><button class="btn primary gr" disabled>Tap the map first</button></div>`;
+    $('#panel').innerHTML = `<div class="head"><h2>Plant your own storm</h2><p class="sub">Same date, same weather, no other storms. Tap warm, open ocean to place it, then see if it can beat <b>${beat} kt</b>.</p></div><p class="spot sub"></p><div class="go"><button class="btn bk">Back to results</button><button class="btn primary gr" disabled>Tap the map first</button></div>`;
     this.tools({ outlook: true }); stage.setMode('shear'); stage.wind = true; this.paintTools(); app.settle(); stage.fly({ lon: basin.view[0], lat: basin.view[1], half: basin.view[2] }, 900);
     stage.onTick = (dt) => { stage.view.day += (this.dayTo - stage.view.day) * (1 - Math.exp(-dt / 220)); };
     let seed = null; const keep = { storms: R.storms, F: R.F, pick: this.pick, call: this.call };
     const place = (q) => {
       const [a, b, c, d] = basin.box; if (q.lat < a - 3 || q.lat > b + 3 || q.lon < c - 5 || q.lon > d + 5) return toast(`Stay inside the ${basin.name}`);
       if (!isWarmOcean(env, q.lat, q.lon) || landFraction(env, q.lat, q.lon) > 0.4) return toast('It needs warm, open ocean');
-      seed = { lat: grid3(q.lat), lon: grid3(q.lon) }; const s = { ...integrate(env, seed), i: 0, letter: 'Y', name: 'Your storm', mid: 'your storm', look: 0.42 }; if (s.track.length < 12) { seed = null; return toast('No storm can form there. Try somewhere else'); }
+      seed = { lat: grid3(q.lat), lon: grid3(q.lon) }; const s = { ...integrate(env, seed), i: 0, letter: 'Y', name: 'Your storm', mid: 'your storm', look: 0.42, size: sizeOf(seed, basin.key) }; if (s.track.length < 12) { seed = null; return toast('No storm can form there. Try somewhere else'); }
       this.mine = s; stage.storms = this.poses(0, [s]); this.marks([s]); const p = s.track[0]; $('.spot').innerHTML = `Shear ${Math.round(p.shear)} kt (${shearWord(p.shear)}), humidity ${Math.round(p.rh)}% (${airWord(p.rh)}). The ocean here can support ${Math.round(p.mpi / 5) * 5} kt.`; const g = $('.gr'); g.disabled = false; g.textContent = 'Let it grow';
     };
     stage.onTap = place;
@@ -261,7 +261,7 @@ export class Game {
   }
   /* Hold a lone storm at its peak, with its whole path drawn. */
   park(s) {
-    const { stage } = this; stage.onTick = null; stage.view.day = s.peakHr / 24; stage.storms = this.poses(s.peakHr, [s]); const p = stage.storms[0]; Object.assign(this.mk[0], { lat: p.lat, lon: p.lon }); this.mk[0].el.classList.remove('gone'); $('.bub', this.mk[0].el).classList.remove('on');
+    const { stage } = this; stage.onTick = null; stage.view.day = s.peakHr / 24; stage.storms = this.poses(s.peakHr, [s, ...(this.R.extra || [])]); const p = stage.storms[0]; Object.assign(this.mk[0], { lat: p.lat, lon: p.lon }); this.mk[0].el.classList.remove('gone'); $('.bub', this.mk[0].el).classList.remove('on');
     stage.tracks = [{ pts: s.track, color: STORM[s.i], width: 3, ticks: true }]; stage.fly({ points: s.track.filter((_, k) => k % 12 === 0).flatMap((q) => [{ lat: q.lat + 3, lon: q.lon + 4 }, { lat: q.lat - 3, lon: q.lon - 4 }]), pad: 14, max: innerWidth < 900 ? 11 : 20 }, 1100);
   }
   /* Rebuild the debrief without scoring it a second time. */
@@ -287,11 +287,11 @@ export class Game {
 function arrows(box) {
   if (!box) return; box.onkeydown = (e) => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return; const b = $$('button', box), i = b.indexOf(document.activeElement); if (i < 0) return; e.preventDefault(); const t = b[(i + d + b.length) % b.length]; t.focus(); t.click(); };
 }
-/* The same storm on the same path with one thing changed at a time. */
+/* The same storm again with one thing changed at a time. */
 function replays(env, s) {
   const box = $('.what'); if (!box) return; const w = s._if || (s._if = whatIf(env, s)), was = kt5(s.peakV), W = (v) => `${(Math.min(185, v) / 185) * 100}%`;
   const row = (t, v) => `<li><span>${t}</span><i><u style="width:${W(kt5(v))};background:${catColor(v)}"></u><q style="left:${W(was)}"></q></i><b>${kt5(v)} kt</b></li>`;
-  box.innerHTML = `<h3>What if?</h3><p class="sub">${esc(s.name)} again on the same path, with one thing changed.</p><ul>${row('As it happened', s.peakV)}${row('With calm winds aloft', Math.max(w.calm, s.peakV))}${row('In moist air all the way', Math.max(w.moist, s.peakV))}${row('If it never stirred up cold water', Math.max(w.noWake, s.peakV))}</ul>`;
+  box.innerHTML = `<h3>What if?</h3><p class="sub">${esc(s.name)} again, with one thing changed.</p><ul>${row('As it happened', s.peakV)}${row('With calm winds aloft', Math.max(w.calm, s.peakV))}${row('In moist air all the way', Math.max(w.moist, s.peakV))}${row('If it never stirred up cold water', Math.max(w.noWake, s.peakV))}${w.alone != null && Math.abs(kt5(w.alone) - was) >= 5 ? row('With no other storms around', w.alone) : ''}</ul>`;
 }
 const callPos = (c) => ([0, 49, 73, 89, 104, 125, 148][c] / 165) * 100;
 
@@ -311,7 +311,7 @@ export function summary(app, D) {
     <div id="ranks"></div></div>
     <div class="go"><button class="btn sg">${icon('share')}Share</button><button class="btn primary hm">${D.mode === 'daily' ? 'Done' : 'Play again'}</button></div>`;
   $('.sg').onclick = () => shareGame(stage, D); $('.hm').onclick = () => (D.mode === 'daily' ? app.home() : app.play(Game.season(app, D.game.basin)));
-  stage.night = 0; stage.storms = D.top ? [{ lat: 22, lon: -50, v: D.top.s.peakV, shear: 5, dir: 0.2, seed: D.top.s.look, clock: 10 }] : [];
+  stage.night = 0; stage.storms = D.top ? [{ lat: 22, lon: -50, v: D.top.s.peakV, shear: 5, dir: 0.2, seed: D.top.s.look, clock: 10, size: D.top.s.size || 1 }] : [];
   app.settle(); stage.fly({ lon: -50, lat: 21, half: 13 }, 1500); $('h2').focus({ preventScroll: true });
 }
 

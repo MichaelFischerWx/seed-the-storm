@@ -1,36 +1,41 @@
 #!/usr/bin/env python3
-"""Build data/air and data/ocean, the fields behind the intensity model.
+"""Build data/air and data/ocean, everything the storm model reads day by day.
 
-  data/air/YYYY_MM.bin.gz   daily, 2 degrees, 0-60N: 200-850 hPa shear vector (mean
-                            over a 500 km disc, m/s) and 600 hPa relative humidity (%)
+  data/air/YYYY_MM.bin.gz   daily, 2 degrees, 0-60N: steering wind (m/s), 200-850 hPa
+                            shear vector (m/s), 600 hPa relative humidity (%)
   data/ocean/MM.bin.gz      climatology, 1 degree: mixed-layer depth (m) and how fast
                             the water cools in the 100 m below it (K per 100 m)
 
 Sources, all public over HTTPS:
-  winds     tc-atlas-ir-cache/era5_daily_1deg (ERA5, the source build_nh_pack.py uses)
-  humidity  WeatherBench 2 daily ERA5, 1.5 degrees
-  ocean     NOAA UFS replay for GEFSv13, MOM6 at 1 degree, 1994-1998
+  winds, humidity  WeatherBench 2 daily ERA5, 1.5 degrees
+  real storms      IBTrACS, from the subset inside the huracanpy wheel
+  ocean            NOAA UFS replay for GEFSv13, MOM6 at 1 degree, 1994-1998
 
-As in build_nh_pack.py, the 850 hPa wind is smoothed first so that the real storms of
-the day do not shear the invented ones.
+The real storms of the day are taken out first: around each best-track position the
+azimuthal-mean circulation and the moist core are subtracted out to about 1000 km.
+Otherwise they would steer, shear and moisten the invented storms, and a test against
+real storms would flatter the model, because a vortex tows whatever sits inside it.
 
   pip install numpy scipy numcodecs
-  python migrate/build_physics_pack.py --out data                    # everything (~30 min)
-  python migrate/build_physics_pack.py --out /tmp/x --years 1997 1997 --months 9 9
+  pip download --no-deps huracanpy && unzip huracanpy-*.whl
+  python migrate/build_physics_pack.py --out data --tracks huracanpy/_data/_ibtracs_files/jtwc.csv
+  python migrate/build_physics_pack.py --out /tmp/x --tracks ... --years 1997 1997     # one year
 
 Bytes are delta-coded along longitude, then latitude, before gzip; js/sim/era5.js
 undoes that. data/manifest.json describes the grids and scale factors.
 """
-import argparse, datetime as dt, gzip, json, os, urllib.request
+import argparse, collections, csv, datetime as dt, gzip, json, os, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import numcodecs, numpy as np
 from scipy.ndimage import gaussian_filter1d
 
 GCS = "https://storage.googleapis.com"
-WIND = f"{GCS}/tc-atlas-ir-cache/era5_daily_1deg"
 WB2 = f"{GCS}/weatherbench2/datasets/era5_daily/1959-2023_01_10-1h-240x121_equiangular_with_poles_conservative.zarr"
 UFS = f"{GCS}/noaa-ufs-gefsv13replay/ufs-hr1/1.00-degree/06h-freq/zarr/mom6.zarr"
 LAT2, LON2 = np.arange(60, -1, -2.0), np.arange(-180, 180, 2.0)
+LAT, LON = np.arange(75, -15.1, -1.5), np.arange(0, 360, 1.5)
+# Fitted to the motion of real storms, even years 1991-2020: WB2 level index -> weight.
+STEER = {10: 0.14, 9: 0.38, 7: 0.10, 6: 0.18, 3: 0.07}            # 850 700 500 400 200 hPa
 
 
 def get(url, tries=3):
@@ -62,45 +67,81 @@ smooth = lambda a, s: gaussian_filter1d(gaussian_filter1d(a, s, axis=2, mode="wr
 
 
 # ---- air --------------------------------------------------------------------
-def wind(man, name, key):
-    t = man[f"{name}/{key}"]; u = np.frombuffer(get(f"{WIND}/{name}/{key}.bin.gz"), "<u2").astype("f4")
-    return np.where(u == 65535, np.nan, t["vmin"] + u * (t["vmax"] - t["vmin"]) / 65534).reshape(t["n_days"], 121, 360)
-
-
-def disc(a, km=500):
-    """Mean over a disc around each 2-degree point. a: [day, lat 60..-60, lon -180..179]"""
-    out, n = np.empty((a.shape[0], 31, 180), "f4"), int(km / 111.2) + 1
-    for i, la in enumerate(LAT2):
-        acc, w = 0, 0
-        for dy in range(-n, n + 1):
-            q, half = min(120, max(0, round(60 - la) + dy)), (km / 111.2) ** 2 - dy * dy
-            if half < 0:
-                continue
-            c = max(0.35, np.cos(np.radians(60 - q)))
-            for dx in range(-int(half ** 0.5 / c), int(half ** 0.5 / c) + 1):
-                acc = acc + np.roll(a[:, q], -dx, 1) * c; w += c
-        out[:, i] = (acc / w)[:, ::2]
+def storms(path):
+    """{day: [(lat, lon), ...]}: daily-mean position of every named or numbered storm."""
+    raw = collections.defaultdict(list)
+    for r in csv.DictReader(open(path)):
+        if r["wind"] and float(r["lat"]) > 0 and float(r["wind"]) >= 20:
+            raw[r["time"][:10], r["track_id"]].append((float(r["lat"]), float(r["lon"])))
+    out = collections.defaultdict(list)
+    for (day, _), p in raw.items():
+        p = np.array(p); out[day].append((p[:, 0].mean(), p[0, 1] + ((p[:, 1] - p[0, 1] + 540) % 360 - 180).mean()))
     return out
 
 
-def humidity(meta, y, m, nd):
-    first, days = (dt.date(y, m, 1) - dt.date(1959, 1, 1)).days, range(nd)
-    def field(v):                                                 # level 8 = 600 hPa; 48 days per chunk
-        c = {k: chunk(WB2, meta, f"{v}/{k}.0.0.0", "<f4", (48, 13, 240, 121))[:, 8] for k in {(first + d) // 48 for d in days}}
-        return np.stack([c[(first + d) // 48][(first + d) % 48] for d in days])
-    q, T = field("specific_humidity"), field("temperature")
-    r = 100 * (q * 600 / (0.622 + 0.378 * q)) / (6.112 * np.exp(17.67 * (T - 273.15) / (T - 29.65)))
-    r = smooth(np.clip(np.transpose(r, (0, 2, 1))[:, ::-1], 0, 100), 1.6)       # lat 90..-90, lon 0..358.5
-    fi, fj = (90 - LAT2) / 1.5, (LON2 % 360) / 1.5; i, j = fi.astype(int), fj.astype(int); di, dj = (fi - i)[:, None], (fj - j)[None]
-    at = lambda a, b: r[:, np.minimum(a, 120)][:, :, b % 240]
-    return at(i, j) * (1 - di) * (1 - dj) + at(i + 1, j) * di * (1 - dj) + at(i, j + 1) * (1 - di) * dj + at(i + 1, j + 1) * di * dj
+def around(la, lo, km):
+    """Grid points within km of a storm: indices, offsets in km, distance."""
+    i = np.where(abs(LAT - la) <= km / 111)[0]; dx = (LON - lo + 540) % 360 - 180
+    j = np.where(abs(dx) <= km / 111 / np.cos(np.radians(min(70, la + km / 111))))[0]; I, J = np.meshgrid(i, j, indexing="ij")
+    X, Y = dx[J] * 111.2 * np.cos(np.radians((LAT[I] + la) / 2)), (LAT[I] - la) * 111.2; r = np.hypot(X, Y); s = r < km
+    return I[s], J[s], X[s], Y[s], np.maximum(r[s], 1)
 
 
-def air(out, man, meta, y, m):
-    key = f"{y}_{m:02d}"
-    with ThreadPoolExecutor(4) as ex:
-        u2, v2, u8, v8 = ex.map(lambda n: wind(man, n, key), ("u200", "v200", "u850", "v850"))
-    write(f"{out}/air/{key}.bin.gz", np.stack([byte(disc(u2 - smooth(u8, 3.0)), 2, 128), byte(disc(v2 - smooth(v8, 3.0)), 2, 128), byte(humidity(meta, y, m, len(u2)), 2.5)]))
+def ring_mean(z, r, step=150):
+    """Azimuthal mean of z, evaluated back at each point."""
+    k = (r / step).astype(int); f = r / step - k; n = k.max() + 2
+    p = (np.bincount(k, z * (1 - f), n) + np.bincount(k + 1, z * f, n)) / np.maximum(np.bincount(k, 1 - f, n) + np.bincount(k + 1, f, n), 1e-6)
+    return p, k, f
+
+
+def strip_vortex(u, v, la, lo):
+    I, J, X, Y, r = around(la, lo, 1500); U, V, near = u[I, J], v[I, J], r < 700
+    a, b, fade = U - U[near].mean(), V - V[near].mean(), np.clip((1300 - r) / 500, 0, 1)
+    for ex, ey in ((-Y / r, X / r), (X / r, Y / r)):                # swirl, then inflow
+        p, k, f = ring_mean(a * ex + b * ey, r); p[0] = 0; w = (p[k] * (1 - f) + p[k + 1] * f) * fade
+        u[I, J] -= w * ex; v[I, J] -= w * ey
+
+
+def strip_moisture(q, la, lo):
+    I, J, X, Y, r = around(la, lo, 1200); far = (r > 700) & (r < 1050); p, k, f = ring_mean(q[I, J], r)
+    q[I, J] -= (p[k] * (1 - f) + p[k + 1] * f - q[I, J][far].mean()) * np.clip((1000 - r) / 400, 0, 1)
+
+
+def disc(a, km=500):
+    out, n = np.zeros_like(a), int(km / 166.8)
+    for i, la in enumerate(LAT):
+        w = 0
+        for d in range(-n, n + 1):
+            c = np.cos(np.radians(min(80, abs(la)))); k = int(((km / 166.8) ** 2 - d * d) ** 0.5 / c)
+            for e in range(-k, k + 1):
+                out[:, i] += np.roll(a[:, min(60, max(0, i + d))], -e, 1); w += 1
+        out[:, i] /= w
+    return out
+
+
+def to2deg(a):
+    fi, fj = (75 - LAT2) / 1.5, (LON2 % 360) / 1.5; i, j = fi.astype(int), fj.astype(int); di, dj, k = (fi - i)[:, None], (fj - j)[None], (j + 1) % 240
+    at = lambda p, q: a[:, p][:, :, q]
+    return at(i, j) * (1 - di) * (1 - dj) + at(i + 1, j) * di * (1 - dj) + at(i, k) * (1 - di) * dj + at(i + 1, k) * di * dj
+
+
+def air(out, meta, real, y, months):
+    first, last = dt.date(y, months[0], 1), dt.date(y + months[-1] // 12, months[-1] % 12 + 1, 1); a, b = ((d - dt.date(1959, 1, 1)).days for d in (first, last))
+    def field(var, *combos):                                      # weighted sums over levels, [day, lat 75..-15, lon]
+        def one(c):
+            x = chunk(WB2, meta, f"{var}/{c}.0.0.0", "<f4", (48, 13, 240, 121)); return [np.swapaxes(sum(w * x[:, l] for l, w in m.items()), 1, 2)[:, ::-1][:, 10:71] for m in combos]
+        with ThreadPoolExecutor(3) as ex:
+            C = list(ex.map(one, range(a // 48, (b - 1) // 48 + 1)))
+        return [np.concatenate([c[n] for c in C])[a - a // 48 * 48:][: b - a].astype("f8") for n in range(len(combos))]
+    shear = {3: 1, 10: -1}; (U, su), (V, sv), (q,), (T,) = field("u_component_of_wind", STEER, shear), field("v_component_of_wind", STEER, shear), field("specific_humidity", {8: 1}), field("temperature", {8: 1})
+    rh = np.clip(100 * (q * 600 / (0.622 + 0.378 * q)) / (6.112 * np.exp(17.67 * (T - 273.15) / (T - 29.65))), 0, 100)
+    for d in range(b - a):
+        for la, lo in real[(first + dt.timedelta(d)).isoformat()]:
+            strip_vortex(U[d], V[d], la, lo); strip_vortex(su[d], sv[d], la, lo); strip_moisture(rh[d], la, lo)
+    F = [byte(to2deg(smooth(U, 2)), 2.5, 128), byte(to2deg(smooth(V, 2)), 2.5, 128), byte(to2deg(disc(su)), 2, 128), byte(to2deg(disc(sv)), 2, 128), byte(to2deg(smooth(rh, 1.6)), 2.5)]
+    for m in months:
+        i = (dt.date(y, m, 1) - first).days; n = (dt.date(y + m // 12, m % 12 + 1, 1) - dt.date(y, m, 1)).days
+        write(f"{out}/air/{y}_{m:02d}.bin.gz", np.stack([f[i : i + n] for f in F]))
 
 
 # ---- ocean ------------------------------------------------------------------
@@ -143,13 +184,12 @@ def ocean(out, months):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--out", required=True); p.add_argument("--years", nargs=2, type=int, default=(1991, 2020)); p.add_argument("--months", nargs=2, type=int, default=(6, 12)); p.add_argument("--only", choices=("air", "ocean"))
+    p.add_argument("--out", required=True); p.add_argument("--years", nargs=2, type=int, default=(1991, 2020)); p.add_argument("--months", nargs=2, type=int, default=(6, 12)); p.add_argument("--only", choices=("air", "ocean")); p.add_argument("--tracks", help="IBTrACS subset (jtwc.csv) from huracanpy")
     a = p.parse_args(); months = range(a.months[0], a.months[1] + 1); np.seterr(all="ignore")
     import warnings; warnings.simplefilter("ignore", RuntimeWarning)
     if a.only != "ocean":
-        man, meta = json.loads(get(f"{WIND}/manifest.json"))["tiles"], json.loads(get(f"{WB2}/.zmetadata"))["metadata"]
+        meta, real = json.loads(get(f"{WB2}/.zmetadata"))["metadata"], storms(a.tracks)
         for y in range(a.years[0], a.years[1] + 1):
-            for m in months:
-                air(a.out, man, meta, y, m); print(f"air {y}_{m:02d}", flush=True)
+            air(a.out, meta, real, y, months); print(f"air {y}", flush=True)
     if a.only != "air":
         ocean(a.out, months)

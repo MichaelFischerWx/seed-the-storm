@@ -15,6 +15,10 @@ export const NOTES = [
     b: 'Forecasters call it rapid intensification when peak winds climb at least 30 kt (35 mph) in 24 hours. It takes warm water, low shear and moist air together, and it remains one of the hardest things to predict, because so much depends on small features in the storm’s core.' },
   { id: 'eye', t: 'Reading the eye', how: 'See a storm reach Category 3', look: { v: 135, shear: 4 },
     b: 'In a strong hurricane, air sinks through the center, warming and drying as it goes, which clears a hole in the clouds. The ring around it, the eyewall, holds the strongest winds. A small, clear, round eye inside cold, smooth cloud is one of the surest signs of a powerful storm.' },
+  { id: 'erc', t: 'Trading one eyewall for another', how: 'See a storm grow a second eyewall', look: { v: 128, shear: 4, ring: 0.42 },
+    b: 'The strongest storms often grow a second ring of thunderstorms outside the first. It takes the inflow for itself, the old eyewall starves, and the winds drop for a day or so. If the new ring then tightens over warm water, the storm can come back as strong as before, with a wider eye and a wider wind field. The timing is still very hard to forecast.' },
+  { id: 'dance', t: 'When storms meet', how: 'See two storms affect each other', look: { v: 85, shear: 8 },
+    b: 'Two storms within about 1,400 km start to swing around each other, counter-clockwise in the Northern Hemisphere. It is called the Fujiwhara effect, after the Japanese meteorologist who described it in the 1920s. Get close enough and the stronger one can absorb the weaker. Even far apart they can touch: a storm that crosses the cold wake of an earlier one finds less heat.' },
   { id: 'limit', t: 'Every ocean has a ceiling', how: 'See a storm reach 85% of its potential', look: { v: 150, shear: 3 },
     b: 'Potential intensity is the strongest a storm could get given the ocean’s warmth and the temperature high above. The Ocean layer maps it. Most storms never come close, because shear, dry air, land and their own churned-up cold water hold them back.' },
   { id: 'land', t: 'Landfall cuts the power', how: 'See a hurricane make landfall', look: { v: 75, shear: 10, decay: 0.55 },
@@ -47,6 +51,8 @@ export function earned(storms, F, env) {
   if (any((s, f) => f.wakeHr > 0)) ids.push('wake');
   if (any((s, f) => f.ri >= 30)) ids.push('ri');
   if (any((s, f) => f.cat >= 4)) ids.push('eye');
+  if (any((s, f) => f.ercHr > 0)) ids.push('erc');
+  if (any((s, f) => f.pairHr >= 0 || f.trailHr > 0 || s.end === 'merged')) ids.push('dance');
   if (any((s, f) => f.ceiling >= 0.85)) ids.push('limit');
   if (any((s, f) => f.landHr > 0 && f.landV >= 64)) ids.push('land');
   if (any((s, f) => f.turnHr > 0)) ids.push('curve');

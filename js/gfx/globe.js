@@ -179,13 +179,13 @@ export class Globe {
     const ss = (o.storms || []).filter((s) => { const P = basis(s.lon, s.lat); s._b = P; return (s.life == null || s.life > 0.004) && dot(P.o, B.o) > -0.2; }).slice(0, MAX_STORMS);
     gl.uniform1i(u.uCount, ss.length);
     if (ss.length) {
-      const f = { C: [], E: [], N: [], A: [], B: [], K: [], D: [] };
+      const f = { C: [], E: [], N: [], A: [], B: [], K: [], D: [], R: [] };
       for (const s of ss) {
         const L = stormLook(s); f.C.push(...s._b.o); f.E.push(...s._b.e); f.N.push(...s._b.n);
-        f.A.push(...L.A); f.B.push(...L.B); f.D.push(...L.D); f.K.push(s.clock || 0, (s.clock || 0) * 0.16, s.size || 1, s.seed || 0);
+        f.A.push(...L.A); f.B.push(...L.B); f.D.push(...L.D); f.R.push(...L.R); f.K.push(s.clock || 0, (s.clock || 0) * 0.16, s.size || 1, s.seed || 0);
       }
       gl.uniform3fv(u.uC, f.C); gl.uniform3fv(u.uE, f.E); gl.uniform3fv(u.uN, f.N);
-      gl.uniform4fv(u.uA, f.A); gl.uniform4fv(u.uB, f.B); gl.uniform4fv(u.uK, f.K); gl.uniform4fv(u.uD, f.D);
+      gl.uniform4fv(u.uA, f.A); gl.uniform4fv(u.uB, f.B); gl.uniform4fv(u.uK, f.K); gl.uniform4fv(u.uD, f.D); gl.uniform4fv(u.uR, f.R);
     }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 

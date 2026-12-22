@@ -1,7 +1,8 @@
 /* model.js — the storm model: where a storm goes and how strong it gets.
  *
- * Track      Beta-and-advection. The storm rides a blend of the 850 and 200 hPa
- *            winds plus a small westward beta drift.
+ * Track      Beta-and-advection. The storm rides the deep-layer wind (a weighted
+ *            mean of 850-200 hPa, heaviest at 700) plus a westward beta drift that
+ *            fades toward the mid-latitudes.
  * Intensity  FAST (Emanuel 2017, Nat. Hazards 88, 779-796): two coupled equations,
  *            one for the wind V, one for the moisture of the storm's core m (0..1).
  *              dV/dt = Ck/2h · [ αβ·Vp²·m³ − (1 − γm³)·V² ]
@@ -12,13 +13,19 @@
  *            that is strong, slow, or over a thin warm layer stirs up cold water
  *            and chokes its own supply (Schade and Emanuel 1999).
  *            Over land the wind decays instead (Kaplan and DeMaria 1995).
+ * Eyewall    A storm that holds 100 kt in low shear sooner or later grows a second
+ *            ring of thunderstorms, which starves the first and takes its place. The
+ *            wind dips and usually comes back. When it starts is drawn from the
+ *            storm's birthplace; how often and how deep is matched to best tracks.
+ * Neighbors  Storms within 1400 km swing each other around, and a storm crossing
+ *            the cold water another left behind finds less heat.
  *
- * The equations, α, h, ε and κ follow the paper, which uses a constant χ of 2.2.
- * Here χ varies with humidity and passes through 2.2 at 60%. The other constants
- * were fitted to IBTrACS storms from even years and checked on odd years; see
- * migrate/validate_model.mjs. Winds in here are m/s, outside kt.
+ * The equations, α, h, ε and κ follow the paper, which uses a constant χ. Here χ
+ * varies with humidity. The other constants were fitted to IBTrACS storms from even
+ * years and checked on odd years; see migrate/validate_model.mjs. Winds in here are
+ * m/s, outside kt.
  *
- * Deterministic on purpose: the same seed always grows the same storm, so a daily
+ * Deterministic on purpose: the same seeds always grow the same storms, so a daily
  * puzzle is fair and a shared link replays exactly.
  */
 import { bilinear, steerAt, airAt, oceanAt } from './era5.js';
@@ -27,22 +34,34 @@ export const MS_KT = 1.94384;
 export const RACE_DAYS = 15;                 // one race = 15 days, so one month tile is enough
 const RAD = Math.PI / 180, DEG_M = 111195;
 
-// Track. The pack's steering is 0.75·V850 + 0.25·V200; the best fit to real tracks
-// wants a little less of the upper wind, which the shear vector lets us take back.
-const UPPER = 0.19 - 0.25, DRIFT = 1.17, DRIFT_U = DRIFT * Math.sin(280 * RAD), DRIFT_V = DRIFT * Math.cos(280 * RAD);
+// Track: beta drift, m/s, easing off between 15 and 35 N.
+const DRIFT_U = -1.8, DRIFT_EASE = 0.85, DRIFT_V = 0.3;
 const TRACK_DT = 3;                          // h; the winds are daily, so this is plenty
 
 // Intensity.
-const RATE = (1.1e-3 / (2 * 1400)) * 3600;   // Ck / 2h, per (m/s) per hour
+const RATE = (1.05e-3 / (2 * 1400)) * 3600;   // Ck / 2h, per (m/s) per hour
 const EPS = 0.33, KAP = 0.1, HEAT = 1 - EPS - KAP;
-const PI_SCALE = 1.3;                        // the pack's potential intensity -> the model's Vp
-const VENT = 2.2, RH_REF = 0.6;              // χ at 60% humidity; scales with the saturation deficit
-const SHEAR_FLOOR = 1.2;                     // m/s; no storm sits in perfectly still air
-const START_KT = 35, START_TREND = 0.25;     // a just-named storm, strengthening slowly (kt, kt/h)
+const PI_SCALE = 1.35;                       // the pack's potential intensity -> the model's Vp
+const VENT = 1.55, RH_REF = 0.6;             // χ at 60% humidity; scales with the saturation deficit
+const SHEAR_FLOOR = 1.6;                     // m/s; no storm sits in perfectly still air
+const START_KT = 35, START_TREND = 0.3;      // a just-named storm, strengthening slowly (kt, kt/h)
 const LAND = 0.085, V_LAND = 13.35 / MS_KT;
 // Rougher ground slows the surface wind by about a tenth, on top of the decay.
 const friction = (lf) => { const t = Math.max(0, Math.min(1, (lf - 0.3) / 0.4)); return 1 - 0.1 * t * t * (3 - 2 * t); };
 const V_DEAD = 15, ACE_MIN = 34;
+
+// Eyewall replacement. In best tracks 27% of storms that reach 115 kt weaken by 10 kt
+// or more over open water and then win it back. Without this the model gives 16%, with
+// it 29%.
+const ERC_KT = 100, ERC_SHEAR = 20;          // it takes a hurricane this strong, in shear below this
+const ERC_WAIT = [20, 60], ERC_HOURS = 36;   // h of such conditions before one starts; how long it lasts
+const ERC_DEPTH = 0.35;                      // share of the heat supply lost at the worst moment
+
+// Neighbors. The push is what real storms with one close neighbor did beyond what the
+// wind around them explains: 3.6 m/s at 300-700 km, 2.1 at 700-1000, 0.6 at 1000-1300,
+// nothing clear beyond. The wake is the ERA5 sea-surface cooling behind 3,800 storm-days.
+const REACH = 1400, PUSH = 1.5, MERGE = 250; // km, m/s at 870 km for a 65-kt neighbor, km
+const WAKE_REACH = 700, WAKE_K = 2.2, WAKE_DAYS = 12, PI_PER_K = 0.146;   // km, K, days to fade, share of Vp lost per K
 
 /* Fraction of the inner core (0.9 deg) over land: felt over an area, not at a point. */
 const CORE_R = 0.9;
@@ -69,14 +88,27 @@ export function landFraction(env, lat, lon) {
 
 // ---- track -------------------------------------------------------------------
 /* Storm motion in m/s: [east, north]. */
-function motion(env, day, lat, lon) {
+function motion(env, day, lat, lon, near) {
   const s = steerAt(env, day, lat, lon); if (!s) return null;
-  const a = airAt(env, day, lat, lon); return [s[0] + UPPER * a.su + DRIFT_U, s[1] + UPPER * a.sv + DRIFT_V];
+  const m = [s[0] + DRIFT_U + DRIFT_EASE * Math.max(0, Math.min(1, (lat - 15) / 20)), s[1] + DRIFT_V];
+  if (near) for (const q of near) { const p = pushFrom(q, lat, lon); if (p) { m[0] += p[0]; m[1] += p[1]; } }
+  return m;
+}
+const wrap = (d) => ((d + 540) % 360) - 180;
+/* East and north offset in km from q to a point. */
+const offset = (q, lat, lon) => [wrap(lon - q.lon) * 111.195 * Math.cos(((lat + q.lat) / 2) * RAD), (lat - q.lat) * 111.195];
+/* The flow a neighbor drives at a point: counter-clockwise around it, m/s. */
+function pushFrom(q, lat, lon) {
+  if (Math.abs(lat - q.lat) > 13) return null;
+  const [x, y] = offset(q, lat, lon), d = Math.hypot(x, y); if (d >= REACH || d < 1) return null;
+  const r = Math.max(350, d), t = Math.min(1, (REACH - r) / 500), p = PUSH * Math.pow(870 / r, 1.6) * t * t * (3 - 2 * t) * Math.max(0.5, Math.min(1.7, Math.pow(q.v / 65, 0.6)));
+  return [(-y / d) * p, (x / d) * p];
 }
 const degPerHour = (m, lat) => [(m[1] * 3600) / DEG_M, (m[0] * 3600) / (DEG_M * Math.max(0.1, Math.cos(lat * RAD)))];
-/* Current motion as { kt, dir } with dir in compass degrees (toward). */
-export function headingAt(env, day, lat, lon) {
-  const m = motion(env, day, lat, lon); return m && { kt: Math.hypot(m[0], m[1]) * MS_KT, dir: (Math.atan2(m[0], m[1]) / RAD + 360) % 360 };
+/* Current motion as { kt, dir } with dir in compass degrees (toward). near: other
+ * storms as [{ lat, lon, v }]. */
+export function headingAt(env, day, lat, lon, near) {
+  const m = motion(env, day, lat, lon, near); return m && { kt: Math.hypot(m[0], m[1]) * MS_KT, dir: (Math.atan2(m[0], m[1]) / RAD + 360) % 360 };
 }
 
 // ---- intensity ---------------------------------------------------------------
@@ -92,7 +124,7 @@ export const wake = (kt, e) => oceanFactor(kt / MS_KT, (e.mpi / MS_KT) * PI_SCAL
 
 function tendency(v, m, e, chiS) {
   const vp = (e.mpi / MS_KT) * PI_SCALE, a = oceanFactor(v, vp, e), m3 = m * m * m, w = 1 - e.lf;
-  const sea = RATE * (a * HEAT * vp * vp * m3 - (1 - (EPS + a * KAP) * m3) * v * v);
+  const sea = RATE * (a * HEAT * vp * vp * m3 * (e.erc >= 0 ? 1 - ERC_DEPTH * Math.sin(Math.PI * e.erc) ** 2 : 1) - (1 - (EPS + a * KAP) * m3) * v * v);
   return [w * sea + e.lf * Math.min(0, -LAND * (v - V_LAND)), RATE * (w * (1 - m) * v - chiS * m)];
 }
 /* One step of `h` hours (Heun). s: { v kt, m }; a and b are the conditions now and
@@ -122,44 +154,108 @@ function pacCoast(lat) {
   return PAC[PAC.length - 1][1];
 }
 
-/* env: a month from loadMonth plus { start } (day index of hour 0) and
- * { atlantic } (stop at the Pacific coast). Returns an hourly track.
- *
- * what: replay with one thing changed, { calm, moist, noWake }. A storm's path does
- * not depend on its strength here, so the replay follows the same road. */
-export function integrate(env, seed, days = RACE_DAYS, what = null) {
-  let { lat, lon } = seed, s = { v: START_KT, m: 0 }, ace = 0, peakV = 0, peakHr = 0, end = 'horizon', drift = null, here = null;
-  const track = [];
-  const look = (hr) => {
-    const day = env.start + hr / 24, a = airAt(env, day, lat, lon), o = oceanAt(env, lat, lon), mpi = bilinear(env.mpi.values, env.mpi.grid, lat, lon);
-    const e = { hr, lat, lon, shear: Math.hypot(a.su, a.sv) * MS_KT, dir: Math.atan2(a.sv, a.su), rh: a.rh, mpi: mpi === mpi ? mpi : 0, hm: o.hm, gm: o.gm, ut: 5, lf: landFraction(env, lat, lon) };
-    if (what) { if (what.calm) e.shear = Math.min(e.shear, 5); if (what.moist) e.rh = Math.max(e.rh, 80); if (what.noWake) e.noWake = true; }
-    return e;
-  };
-  for (let hr = 0; hr <= days * 24; hr++) {
-    if (env.atlantic && lat >= 6 && lat <= 28 && lon < pacCoast(lat)) { end = 'left-basin'; break; }
-    if (hr % TRACK_DT === 0) {
-      const day = env.start + hr / 24, a = motion(env, day, lat, lon), p = a && degPerHour(a, lat), h = TRACK_DT / 2, b = p && motion(env, day + h / 24, lat + p[0] * h, lon + p[1] * h);
-      if (b) { drift = degPerHour(b, lat + p[0] * h); drift.ms = Math.hypot(b[0], b[1]); } else drift = null;
-    }
-    const e = here || look(hr); if (drift) e.ut = Math.max(0.5, drift.ms);
-    if (hr === 0) { s.m = startMoisture(s.v, e); }
-    e.v = s.v * friction(e.lf); e.m = s.m; e.land = e.lf >= 0.5; track.push(e);
-    if (hr % 6 === 0 && e.v >= ACE_MIN) ace += e.v * e.v;
-    if (e.v > peakV) { peakV = e.v; peakHr = hr; }
-    if (!drift || lat + drift[0] > 58 || lat + drift[0] < 0) { end = 'left-map'; break; }
-    lat += drift[0]; lon += drift[1]; here = look(hr + 1); here.ut = e.ut;
-    s = step(s, e, here);
-    if (s.v < V_DEAD) { end = 'dissipated'; break; }
+/* A repeatable random number in 0..1 for the k-th draw of a storm born at a seed. */
+export function draw(seed, k) {
+  let h = Math.imul(Math.round(seed.lat * 1000) + 7919 * (k + 1), 73856093) ^ Math.imul(Math.round(seed.lon * 1000), 19349663);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); h = Math.imul(h ^ (h >>> 12), 0x297a2d39); return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+}
+const ercWait = (seed, k) => ERC_WAIT[0] + (ERC_WAIT[1] - ERC_WAIT[0]) * draw(seed, k);
+
+/* One storm being grown hour by hour. `rest`: the other storms on the same ocean. */
+class Run {
+  constructor(env, seed, what) {
+    Object.assign(this, { env, seed, what, lat: seed.lat, lon: seed.lon, s: { v: START_KT, m: 0 }, track: [], ace: 0, peakV: 0, peakHr: 0, end: '', drift: null, here: null, clock: 0, erc: -1, cycles: 0 });
   }
-  return { seed, track, ace: ace / 1e4, peakV, peakHr, end };
+  /* The weather at the storm's center. A replay reads it off the original track. */
+  look(hr, rest) {
+    const { env, lat, lon, what } = this, old = what && what.path && what.path[hr]; let e;
+    if (old) { e = { ...old }; delete e.erc; } else {
+      const day = env.start + hr / 24, a = airAt(env, day, lat, lon), o = oceanAt(env, lat, lon), mpi = bilinear(env.mpi.values, env.mpi.grid, lat, lon);
+      e = { hr, lat, lon, shear: Math.hypot(a.su, a.sv) * MS_KT, dir: Math.atan2(a.sv, a.su), rh: a.rh, mpi: mpi === mpi ? mpi : 0, hm: o.hm, gm: o.gm, ut: 5, lf: landFraction(env, lat, lon) };
+      if (rest) this.chill(e, rest);
+    }
+    if (what) { if (what.calm) e.shear = Math.min(e.shear, 5); if (what.moist) e.rh = Math.max(e.rh, 80); if (what.noWake) e.noWake = true; }
+    if (this.erc >= 0) e.erc = Math.min(1, this.erc / ERC_HOURS);
+    return e;
+  }
+  /* Cold water other storms left here, in K, and what it takes off the fuel. */
+  chill(e, rest) {
+    if (e.hr % TRACK_DT) { if (!this.cold) return; } else {
+      this.cold = null; let top = 0.05;
+      for (const q of rest) for (let h = Math.min(e.hr - 6, q.track.length - 1); h >= 0; h -= TRACK_DT) {
+        const p = q.track[h]; if (Math.abs(p.lat - e.lat) > 6.3 || p.lf > 0.1) continue;
+        const [x, y] = offset(p, e.lat, e.lon), d = Math.hypot(x, y); if (d >= WAKE_REACH) continue;
+        const age = (e.hr - h) / 24, k = WAKE_K * (1 - wake(p.v, p)) * Math.exp(-Math.pow(d / 420, 1.4)) * Math.min(1, 0.45 + age / 2.7) * Math.exp(-age / WAKE_DAYS);
+        if (k > top) { top = k; this.cold = { k, by: q.id }; }
+      }
+      if (!this.cold) return;
+    }
+    e.chill = this.cold.k; e.chillBy = this.cold.by; e.mpi *= Math.max(0.3, 1 - PI_PER_K * this.cold.k);
+  }
+  /* Hours of strong, steady conditions add up until the storm grows a second eyewall. */
+  eyewall(e) {
+    if (this.erc >= 0) { if (++this.erc > ERC_HOURS) this.erc = -1; return; }
+    if (e.v >= ERC_KT && e.shear < ERC_SHEAR && e.lf < 0.05) this.clock++; else this.clock = Math.max(0, this.clock - 0.5);
+    if (this.clock >= ercWait(this.seed, this.cycles)) { this.erc = 0; this.clock = 0; this.cycles++; }
+  }
+  /* Everything that happens in hour `hr`. near: where the others are right now. */
+  hour(hr, rest, near) {
+    const { env, s } = this, path = this.what && this.what.path; let { lat, lon } = this;
+    if (env.atlantic && lat >= 6 && lat <= 28 && lon < pacCoast(lat)) { this.end = 'left-basin'; return; }
+    if (hr % TRACK_DT === 0 || (path && hr === path.length - 1)) {
+      const day = env.start + hr / 24, a = motion(env, day, lat, lon, near), p = a && degPerHour(a, lat), h = TRACK_DT / 2, b = p && motion(env, day + h / 24, lat + p[0] * h, lon + p[1] * h, near);
+      if (b) { this.drift = degPerHour(b, lat + p[0] * h); this.drift.ms = Math.hypot(b[0], b[1]); } else this.drift = null;
+      this.pair = null; if (near && p) for (const q of near) for (const f of [pushFrom(q, lat, lon), pushFrom(q, lat + p[0] * h, lon + p[1] * h)]) { const k = f && Math.hypot(f[0], f[1]); if (k && !(this.pair && this.pair.k > k)) this.pair = { k, by: q.id }; }
+    }
+    const e = this.here || this.look(hr, rest), old = path && path[hr], d = this.drift; if (old) e.ut = old.ut; else if (d) e.ut = Math.max(0.5, d.ms);
+    if (hr === 0) s.m = startMoisture(s.v, e);
+    if (this.pair) { e.push = this.pair.k; e.pushBy = this.pair.by; }
+    e.v = s.v * friction(e.lf); e.m = s.m; e.land = e.lf >= 0.5; this.track.push(e);
+    if (hr % 6 === 0 && e.v >= ACE_MIN) this.ace += e.v * e.v;
+    if (e.v > this.peakV) { this.peakV = e.v; this.peakHr = hr; }
+    const next = path && path[hr + 1];
+    if (!next && (!d || lat + d[0] > 58 || lat + d[0] < 0)) { this.end = 'left-map'; return; }
+    this.lat = next ? next.lat : lat + d[0]; this.lon = next ? next.lon : lon + d[1];
+    this.eyewall(e); this.here = this.look(hr + 1, rest); this.here.ut = e.ut;
+    this.s = step(s, e, this.here);
+    if (this.s.v < V_DEAD) this.end = 'dissipated';
+  }
+  result() { const { seed, track, peakV, peakHr, cycles } = this; return { seed, track, ace: this.ace / 1e4, peakV, peakHr, cycles, end: this.end || 'horizon', into: this.into }; }
+}
+
+/* env: a month from loadMonth plus { start } (day index of hour 0) and
+ * { atlantic } (stop at the Pacific coast). Grows one storm alone on the ocean and
+ * returns its hourly track.
+ *
+ * what: a replay with one thing changed, { calm, moist, noWake }, down the `path`
+ * of an earlier track. */
+export function integrate(env, seed, days = RACE_DAYS, what = null) {
+  const r = new Run(env, seed, what);
+  for (let hr = 0; hr <= days * 24 && !r.end; hr++) r.hour(hr);
+  return r.result();
+}
+
+/* Grows several storms together. They steer each other, cross each other's cold
+ * water, and the weaker of two that meet is absorbed. A storm nobody comes near ends
+ * up exactly as integrate() would leave it. Results come back in the order given. */
+export function grow(env, seeds, days = RACE_DAYS) {
+  // Work in a fixed order, so a shared link need not remember the original one.
+  const runs = seeds.map((seed, id) => Object.assign(new Run(env, seed, null), { id })), all = [...runs].sort((a, b) => a.seed.lon - b.seed.lon || a.seed.lat - b.seed.lat);
+  for (const r of all) r.rest = all.filter((q) => q !== r);
+  for (let hr = 0; hr <= days * 24; hr++) {
+    const live = all.filter((r) => !r.end); if (!live.length) break;
+    const now = live.map((r) => ({ id: r.id, lat: r.lat, lon: r.lon, v: r.s.v, r }));
+    for (const r of live) r.hour(hr, r.rest, now.filter((q) => q.r !== r));
+    for (const a of live) for (const b of live) if (a !== b && !a.end && !b.end && a.s.v <= b.s.v && Math.hypot(...offset(a, b.lat, b.lon)) < MERGE) { a.end = 'merged'; a.into = b.id; }
+  }
+  return runs.map((r) => ({ ...r.result(), met: r.track.some((p) => p.push || p.chill) || r.end === 'merged' }));
 }
 
 /* The same storm on the same path with one thing changed at a time: what was
- * holding it back? Peaks in kt. */
+ * holding it back? Peaks in kt. Alone: without the other storms, wherever that takes it. */
 export function whatIf(env, s) {
-  const run = (w) => integrate(env, s.seed, RACE_DAYS, w).peakV;
-  return { calm: run({ calm: 1 }), moist: run({ moist: 1 }), noWake: run({ noWake: 1 }) };
+  const run = (w) => integrate(env, s.seed, RACE_DAYS, { ...w, path: s.track }).peakV;
+  return { calm: run({ calm: 1 }), moist: run({ moist: 1 }), noWake: run({ noWake: 1 }), alone: s.met ? integrate(env, s.seed).peakV : null };
 }
 
 /* Best-track winds are reported to the nearest 5 kt; so are ours. */

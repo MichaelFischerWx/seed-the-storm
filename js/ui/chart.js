@@ -31,6 +31,11 @@ export function raceChart(host, storms, o) {
     }
     const every = end > 260 ? 72 : end > 130 ? 48 : 24;
     for (let h = 0; h <= end; h += every) { const t = s('text', { x: X(h), y: H - 4, class: 'ax', 'text-anchor': h ? 'middle' : 'start' }); t.textContent = h ? `day ${h / 24}` : 'start'; if (X(h) < W - 16) svg.append(t); }
+    // The selected storm's eyewall replacements: a shaded span with two rings.
+    const Z = storms[sel].track; for (let h = 0; h < Z.length; h++) if (Z[h].erc >= 0) {
+      const a = h; while (h < Z.length && Z[h].erc >= 0) h++; const x = X(a), w = X(h - 1) - x; if (w < 3) continue;
+      svg.append(s('rect', { x, width: w, y: T, height: H - T - B, class: 'erc' })); for (const r of [2.5, 6]) svg.append(s('circle', { cx: x + w / 2, cy: H - B - 10, r, class: 'erc' }));
+    }
     const line = (x) => x.track.reduce((d, p, i) => d + (i % 3 && i !== x.track.length - 1 ? '' : `${i ? 'L' : 'M'}${X(p.hr).toFixed(1)} ${Y(p.v).toFixed(1)}`), '');
     const order = storms.map((x, i) => i).sort((a, b) => (a === sel) - (b === sel));
     for (const i of order) {
@@ -56,7 +61,7 @@ export function raceChart(host, storms, o) {
   function move(h) {
     hr = Math.max(0, Math.min(end, Math.round(h))); const x = storms[sel], p = x.track[Math.min(hr, x.track.length - 1)], gone = hr > x.track.length - 1;
     cur.style.transform = rule.style.transform = `translateX(${X(hr)}px)`; host.style.setProperty('--cx', `${X(hr)}px`);
-    const b = cur.firstElementChild; b.textContent = gone ? `${x.name} is gone` : `${kt5(p.v)} kt · shear ${Math.round(p.shear)} · air ${Math.round(p.rh)}%`;
+    const b = cur.firstElementChild; b.textContent = gone ? `${x.name} is gone` : `${kt5(p.v)} kt · ${p.erc >= 0 ? 'replacing its eyewall' : `shear ${Math.round(p.shear)} · air ${Math.round(p.rh)}%`}`;
     b.style.transform = `translateX(${Math.max(L - X(hr), Math.min(W - R - X(hr) - b.offsetWidth, -b.offsetWidth / 2))}px)`;
     plot.setAttribute('aria-valuenow', hr); plot.setAttribute('aria-valuetext', `Day ${(hr / 24).toFixed(1)}, ${x.name} ${gone ? 'dissipated' : kt5(p.v) + ' knots'}`);
   }

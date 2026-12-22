@@ -79,6 +79,7 @@ uniform vec4 uA[${MAX_STORMS}];     // V01, organisation, eye radius (deg), eye 
 uniform vec4 uB[${MAX_STORMS}];     // shear displacement xy (deg), shear amount, life
 uniform vec4 uK[${MAX_STORMS}];     // rotation clock, band spin, size, seed
 uniform vec4 uD[${MAX_STORMS}];     // CDO radius (deg), band strength, decay, extratropical
+uniform vec4 uR[${MAX_STORMS}];     // second eyewall: strength, radius (deg), how much of the first is left
 
 float px;                           // degrees per pixel at this fragment
 vec4 nz(vec2 p, float f){ return textureLod(uNoise, p*f, clamp(log2(f*px*512.) + .35, 0., 9.)); }
@@ -134,7 +135,16 @@ vec4 cyclone(vec2 p0, int i, out float inf){
   float er = rl + (a2.r-.5)*re*mix(.9, .28, sym) + (a3.r-.5)*re*.18;
   float hole = 1. - smoothstep(re*.70, re*1.22, er);
   float wall = exp(-pow((rl - re*1.75)/(re*.85), 2.)) * smoothstep(.35, .7, V);
-  top += wall*.065*mix(1., asy, .6);
+  vec4 Q = uR[i];
+  top += wall*.065*mix(1., asy, .6)*mix(1., Q.z, Q.x);
+  // Eyewall replacement: a second ring closes in, with a clearer moat inside it.
+  if (Q.x > .002){
+    float rq = rl*(1. + .07*sin(ang*2. - K.x*.5 + seed*9.)) + (a2.r-.5)*.34 + (a3.r-.5)*.10, w1 = re*1.75;
+    float patchy = mix(1., smoothstep(-.9, .5, sin(ang + K.x*.35 + seed*20.) + (a1.g-.5)*2.4), .6);   // rarely a full circle
+    float ring = exp(-pow((rq - Q.y)/.20, 2.));
+    float gap = smoothstep(w1*1.15, w1*1.15 + .18, rq) * (1. - smoothstep(Q.y - .36, Q.y - .16, rq));
+    top += Q.x*(ring*.055 - gap*patchy*(.10 + .16*(1.-conv))); cdo *= 1. - Q.x*gap*patchy*(.35 + .5*(1.-conv));
+  }
   float moat = exp(-pow((rl - rc*.92)/(rc*.16), 2.)) * smoothstep(.55, .9, V) * .30;
   cdo *= 1. - moat*(1.-conv)*1.2;
 
@@ -190,8 +200,9 @@ vec4 background(vec3 P, vec2 ll, float X){
   float lat = ll.y, cl = max(.25, cos(lat/DEG));
   vec2 uv = vec2((ll.x + 180.)/360., (60.5 - lat)/61.);
   float inBand = smoothstep(-12., 2., lat) * (1. - smoothstep(58., 64., lat));
-  vec4 E = texture(uEnv, vec3(uv.x + .5/360., clamp(uv.y, .01, .99), uEnvT.x));
-  vec2 wind = mix(vec2(-5., 0.), (E.rg - .5)*80., uEnvT.y*inBand);
+  vec3 et = vec3(uv.x + .5/180., clamp((61. - lat)/62., .02, .98), uEnvT.x);
+  vec4 E = texture(uEnv, et);
+  vec2 wind = mix(vec2(-5., 0.), E.rg*102. - 51.2, uEnvT.y*inBand);
   float vort = mix(.5, E.b, uEnvT.y*inBand);
   // Flow-map again: cloud drifts with the real steering wind, two phases blended.
   vec2 p = vec2(X*cl, lat);
@@ -207,7 +218,7 @@ vec4 background(vec3 P, vec2 ll, float X){
   float iw = 1./sqrt(ww); a = a*iw + .5; b = b*iw + .5; c = c*iw + .5;
   // Humidity 3-6 km up, from the same data the storms feel: moist air fills with
   // cloud and dry air stays clear, so the sky itself is worth reading.
-  float rh = mix(.6, texture(uAir, vec3(uv.x + .5/180., clamp((61. - lat)/62., .02, .98), uEnvT.x)).b*1.02, uEnvT.y*inBand);
+  float rh = mix(.6, texture(uAir, et).b*1.02, uEnvT.y*inBand);
   float wet = smoothstep(.40, .82, rh);
   // Mid-latitude weather rides the troughs (cyclonic vorticity) in the real flow.
   float mid = smoothstep(24., 40., abs(lat));

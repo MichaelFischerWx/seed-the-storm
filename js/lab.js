@@ -9,7 +9,7 @@ import { $, $$, el, icon, catColor, store, track } from './ui/kit.js';
 /* Empirical potential intensity from sea temperature (DeMaria & Kaplan 1994),
  * tapered to nothing over cool water. Scaled so that a storm with everything
  * going for it settles near that observed maximum. */
-const mpiFromSst = (c) => 0.85 * (28.2 + 55.8 * Math.exp(0.1813 * (Math.min(c, 30.3) - 30))) * Math.max(0, Math.min(1, (c - 23) / 4)) * MS_KT;
+const mpiFromSst = (c) => 0.83 * (28.2 + 55.8 * Math.exp(0.1813 * (Math.min(c, 30.3) - 30))) * Math.max(0, Math.min(1, (c - 23) / 4)) * MS_KT;
 const HALF = 5;                                      // degrees from the storm to the edge of the view
 const HPS = 5;                                      // storm hours per second
 
@@ -17,7 +17,7 @@ const TASKS = [
   { id: 'grow', t: 'Grow a hurricane', h: 'Warm the water, calm the shear', ok: (s) => s.v >= 64, say: 'That is a hurricane: 64 kt. Warm water supplied the heat, and low shear let the storm stand upright.', note: 'fuel' },
   { id: 'five', t: 'Reach Category 5', h: 'Look for the ceiling marker', ok: (s) => s.v >= 137, say: 'Category 5. Notice how hard that was: nearly everything had to be perfect.', note: 'cat5' },
   { id: 'tear', t: 'Tear it apart with shear', h: 'Start from Category 3 or higher', ok: (s) => s.was >= 96 && s.v < 64 && s.shear >= 24 && s.pos < 0.3, say: 'Same warm water, very different storm. See how the cold cloud slid off to one side of the center?', note: 'shear' },
-  { id: 'dry', t: 'Choke it with dry air', h: 'Category 3 or higher, light shear, low humidity', ok: (s) => s.was >= 96 && s.v < 72 && s.rh <= 35 && s.shear <= 16 && s.pos < 0.3, say: 'Shear this light would not have done it alone. It let the dry air in, and the dry air killed the thunderstorms.', note: 'dry' },
+  { id: 'dry', t: 'Choke it with dry air', h: 'Category 3 or higher, light shear, low humidity', ok: (s) => s.was >= 96 && s.v < 80 && s.rh <= 35 && s.shear <= 16 && s.pos < 0.3, say: 'Shear this light would not have done it alone. It let the dry air in, and the dry air killed the thunderstorms.', note: 'dry' },
   { id: 'stall', t: 'Let it stall', h: 'Slow a Category 3 to a crawl', ok: (s) => s.was >= 96 && s.fwd <= 5 && s.v < s.was - 22 && s.shear <= 16 && s.rh >= 55 && s.sst >= 27 && s.pos < 0.3, say: 'It stirred cold water up from below and sat in it. Storms that keep moving find fresh, warm water.', note: 'wake' },
   { id: 'land', t: 'Make landfall', h: 'Move a hurricane inland', ok: (s) => s.landAt >= 64 && s.v < s.landAt * 0.55, say: 'Cut off from the sea, it lost nearly half its wind. Real storms still bring dangerous flooding at this stage.', note: 'land' },
 ];

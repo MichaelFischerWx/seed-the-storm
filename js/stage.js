@@ -133,14 +133,14 @@ export class Stage {
     // Real storms are small on a basin map; enlarge them until they read.
     const boost = this.sizeBoost != null ? this.sizeBoost : Math.max(1, Math.min(2.1, 15 / this.degPx));
     const t0 = performance.now();
-    const main = this.storms.map((s) => ({ ...s, size: (s.size || 1) * boost }));
+    const main = this.storms.map((s) => ({ ...s, size: Math.min(2.5, (s.size || 1) * boost) }));
     this.globe.render({ x: 0, y: 0, w: this.w, h: this.h }, this.cam, { ...v, storms: main, time: this.time });
     for (const w of this.windows) {
       const r = w.el.getBoundingClientRect(); if (r.width < 8 || r.bottom < 0 || r.top > this.h) continue;
       const s = w.storm(); if (!s) continue;
       const span = w.span || 10.5, R = (Math.min(r.width, r.height * (w.fit || 1.25)) / span) / RAD;
       this.globe.render({ x: r.left, y: r.top, w: r.width, h: r.height }, { lon: s.lon, lat: s.lat, R, x: r.left + r.width * (w.ax || 0.5), y: r.top + r.height * (w.ay || 0.5) },
-        { ...v, layer: 0, layerMix: 0, dim: 1, ir: w.ir != null ? w.ir : v.ir, storms: w.only ? [{ ...s, size: 1 }] : this.storms.map((q) => ({ ...q, size: 1 })), time: this.time, round: w.round || 0, quality: 0.85 });
+        { ...v, layer: 0, layerMix: 0, dim: 1, ir: w.ir != null ? w.ir : v.ir, storms: w.only ? [s] : this.storms, time: this.time, round: w.round || 0, quality: 0.85 });
     }
     this._drawn = true;
     this._draw(dt); this._place();
@@ -236,11 +236,16 @@ export class Stage {
 /* Visual state of a simulated storm at a (fractional) hour. */
 export function stormAt(s, hr) {
   const T = s.track, last = T.length - 1, h = Math.max(0, Math.min(last, hr)), i = Math.floor(h), w = h - i, a = T[i], b = T[Math.min(last, i + 1)];
-  if (!s._pk) { let m = 0; s._pk = T.map((p) => (m = Math.max(m, p.v))); }
+  if (!s._pk) {
+    let m = 0, eye = 0, last = -1; s._pk = T.map((p) => (m = Math.max(m, p.v)));
+    // A finished eyewall replacement leaves a wide eye that tightens over a few days.
+    s._eye = T.map((p) => { if (p.erc >= 0) { last = p.erc; return 1 + eye; } if (last > 0.9) eye = 0.65; last = -1; eye *= 0.975; return 1 + eye; });
+  }
   const v = lerp(a.v, b.v, w), pk = s._pk[i], lf = lerp(a.lf, b.lf, w), turn = Math.atan2(Math.sin(b.dir - a.dir), Math.cos(b.dir - a.dir));
-  const spent = s.end === 'dissipated' || s.end === 'left-basin' || s.end === 'left-map';
+  const lat = lerp(a.lat, b.lat, w), girth = (s.size || 1) * Math.max(0.85, Math.min(1.3, 0.82 + 0.0012 * h + 0.011 * (lat - 12)));
+  const spent = s.end === 'merged' || s.end === 'dissipated' || s.end === 'left-basin' || s.end === 'left-map';
   return {
-    lat: lerp(a.lat, b.lat, w), lon: a.lon + wrap(b.lon - a.lon) * w, v, peak: pk, shear: lerp(a.shear, b.shear, w), mpi: lerp(a.mpi, b.mpi, w), m: lerp(a.m, b.m, w), lf,
+    lat, size: girth, ring: a.erc >= 0 ? (b.erc >= 0 ? lerp(a.erc, b.erc, w) : a.erc) : -1, eye: s._eye[i], lon: a.lon + wrap(b.lon - a.lon) * w, v, peak: pk, shear: lerp(a.shear, b.shear, w), mpi: lerp(a.mpi, b.mpi, w), m: lerp(a.m, b.m, w), lf,
     decay: Math.max(lf * 0.9, smooth(0.35, 0.85, (pk - v) / pk) * 0.75), dir: a.dir + turn * w, seed: s.look, done: spent && hr >= last,
     life: spent ? 1 - smooth(0, 14, hr - last) : 1,
   };
