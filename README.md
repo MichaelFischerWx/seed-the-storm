@@ -94,12 +94,13 @@ Each frame, a shader rebuilds every storm from up to four of those scenes, chose
 - **Fine detail is added close up.** The scenes run out of pixels when a storm fills the screen, so faint spiral
   streaks on high cloud, small cumulus and close-up ground texture are generated. They follow the real picture but are not data.
 - **The picture has inertia.** Shear, landfall and decay reshape a storm's cloud over about half a day, so scenes
-  dissolve rather than flip. This only affects the drawing.
+  dissolve rather than flip. Where two scenes overlap the colder cloud top wins, because a plain average looks like fog. This only affects the drawing.
 - The four storms of a round never share a scene. The debrief says whose clouds you are looking at.
 
 The sky between the storms is four storm-free Pacific days joined into one picture that is
-true to latitude. Each join follows the path where the two days differ least, so no seam shows. For each place the shader tries four longitudes of it, keeps the ones whose
-cloudiness fits that day's humidity and vorticity, and lets the real steering wind carry them.
+true to latitude. Each join follows the path where the two days differ least, so no seam shows. For each place the shader tries four longitudes of it, favors the ones whose
+cloudiness fits that day's humidity and vorticity, blends them along wandering, frayed joins (sparing warm seas the honeycomb decks of cold
+water), and lets the real steering wind carry them.
 Each round's date also shifts the picture in longitude, so no two rounds start under the same sky.
 
 The visible view lights that cloud by height and brightness. The infrared view is a real
@@ -165,7 +166,7 @@ Air is stretched about ten times in height, and the sea much more. Parcel speeds
   degree. Two storms that come within 250 km merge.
 - **Birthplaces.** Seeds are drawn from climatological hot spots, then thinned with a
   ventilation index (Tang and Emanuel 2012), because real storms form where shear and dry
-  air do about a third of the damage they do at a random warm spot.
+  air do about a third of the damage they do at a random warm spot. None is dealt in more than 40 kt of shear.
 - **Deterministic.** The same date and place always grow the same storm, so the daily is
   fair and a shared link replays exactly. A storm takes under 1 ms.
 - **Not modeled:** trough interaction, any effect of a storm's size on its strength, and a
