@@ -49,7 +49,7 @@ export function facts(s) {
 /* Why a storm topped out where it did. `mid` is the name inside a sentence, for
  * storms called "Your storm" or "This storm". */
 export function fate(s, f = facts(s)) {
-  const n = s.name, mid = s.mid || n, d = day(f.pk), A = f.after, early = f.pk < 12, parched = A.rh < 50 ? ' The air it pulled in was dry, which made it worse.' : '';
+  const n = s.name, mid = s.mid || n, d = day(f.pk), A = f.after, early = f.pk < 12, parched = A.rh < 50 ? ` ${early ? 'The air around it was dry too' : 'By then the air around it was dry'}, near ${Math.round(A.rh)}% humidity, which made it worse.` : '';
   switch (f.stop) {
     case 'land': return early ? `${n} formed too close to land and never had the open water it needed.` : `${n} was cut off from the ocean when it ran into land after ${d}.`;
     case 'shear': return (early ? `${n} spent its first days in ${Math.round(A.shear)} kt of wind shear and never got organized.` : A.maxShear < 26 ? `After ${d}, wind shear rose to ${Math.round(A.maxShear)} kt, enough to stop ${mid} from growing any further.` : `After ${d}, wind shear climbed to ${Math.round(A.maxShear)} kt and tilted ${mid} apart.`) + parched;
@@ -69,8 +69,8 @@ export function fate(s, f = facts(s)) {
 /* Why the winner won, against the rest of the field. */
 export function whyWinner(w, all) {
   const f = facts(w), rest = all.filter((s) => s !== w).map((s) => facts(s)), best = [];
-  if (rest.every((r) => r.upShear > f.upShear + 0.7)) best.push('the calmest air');
-  if (rest.every((r) => r.upRh < f.upRh - 1)) best.push(best.length ? 'the moistest' : 'the moistest air');
+  if (rest.every((r) => r.upShear > f.upShear + 0.7)) best.push('the least shear');
+  if (rest.every((r) => r.upRh < f.upRh - 1)) { const q = f.upRh < 55 ? 'least dry' : 'moistest'; best.push(best.length ? `the ${q}` : `the ${q} air`); }
   if (rest.every((r) => r.upMpi < f.upMpi - 1.5)) best.push('the most fuel');
   const longest = rest.every((r) => r.pk < f.pk - 5), list = best.length > 2 ? `${best[0]}, ${best[1]} and ${best[2]}` : best.join(' and ');
   return `On the way to its peak, ${w.name} averaged ${Math.round(f.upShear)} kt of shear and ${Math.round(f.upRh)}% humidity, over water that could support ${Math.round(f.upMpi / 5) * 5} kt. ${best.length ? `That was ${list} of the four.` : longest ? `None of those was the best on the map, but it had the longest run before anything stopped it: ${(f.pk / 24).toFixed(1)} days.` : 'None of those was the best on the map, but together they were the best combination.'}`;

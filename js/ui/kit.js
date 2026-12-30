@@ -3,7 +3,8 @@ import { catIndex, CAT_SHORT } from '../sim/model.js';
 
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/* Safe for HTML; also keeps a number and its unit on one line. */
+export const esc = (s) => String(s).replace(/(\d) (?=kt|km|°)/g, '$1\u00a0').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export function el(html) { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; }
 
 /* Four storm identities. Checked pairwise for deuteranopia, protanopia and
