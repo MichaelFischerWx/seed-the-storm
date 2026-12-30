@@ -53,7 +53,7 @@ input[type=range]::-moz-range-thumb { width: 21px; height: 21px; border-radius: 
 .pts { margin-left: auto; display: flex; align-items: baseline; gap: 7px; background: #0a1824d9; border-radius: var(--r); padding: 0 16px; height: 44px; line-height: 44px; } .pts b { font-size: 20px; font-weight: 720; font-variant-numeric: tabular-nums; } .pts span { color: var(--mute); font-size: 14px; }
 #tools { position: relative; display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
 .over { position: absolute; left: 0; bottom: calc(100% + 10px); display: flex; align-items: end; gap: 10px; pointer-events: none; } .over > * { pointer-events: auto; } .legend { background: #0a1824e6; border-radius: var(--r); padding: 8px 14px 9px; width: 290px; font-size: 13px; } .legend b { font-weight: 600; } .legend i { display: block; height: 8px; border-radius: 4px; margin: 5px 0 4px; } .legend > span { display: flex; justify-content: space-between; white-space: nowrap; } .legend em { font-style: normal; color: var(--mute); }
-.legend[hidden], .tap, .grab { display: none; }
+.legend[hidden], .tap, .grab { display: none; } .legend:not([hidden]):has(p) { display: flex; align-items: center; }
 .out { display: grid; align-items: center; gap: 10px; background: #0a1824e6; border-radius: var(--r); padding: 0 14px; height: 46px; font-size: 14px; } .out { grid-template-columns: auto 130px 62px; } .out[hidden] { display: none; } .out output { font-weight: 620; }
 .time { display: flex; align-items: center; gap: 8px; margin-left: auto; } .time > div { background: #0a1824d9; border-radius: var(--r); padding: 0 14px; height: 44px; display: flex; align-items: center; gap: 10px; } .time b { font-weight: 700; white-space: nowrap; min-width: 46px; } .time span { color: var(--mute); font-size: 14px; white-space: nowrap; }
 
@@ -186,6 +186,7 @@ dialog .x { position: sticky; top: -8px; justify-self: end; margin: -8px -8px -5
 .notes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); gap: 22px 26px; margin-top: 6px; }
 
 body:has(#tools:not([hidden]) .legend:not([hidden])):is([data-screen=brief], [data-screen=plant]) .cue { translate: -50% -76px; }
+@media (min-width: 900px) { body[data-screen=race]:has(#tools .legend:not([hidden])) .cue { translate: -50% -76px; } }
 
 /* ---- phones and narrow windows ---- */
 @media (max-width: 899px) {
@@ -202,7 +203,7 @@ body:has(#tools:not([hidden]) .legend:not([hidden])):is([data-screen=brief], [da
   .storms { grid-template-columns: auto repeat(4, minmax(0, 1fr)); gap: 5px; } .cols, .storm { display: grid; grid-template: 40px repeat(4, 18px) / minmax(0, 1fr); gap: 2px; padding: 7px 4px; align-items: center; } .cols { padding: 7px 4px 7px 0; font-size: 12.5px; white-space: nowrap; } .cols small { display: inline; font-size: 11px; margin-left: 3px; } .cols span:nth-child(4) { margin: 0; } .storm { justify-items: center; min-height: 0; } .storm .who { flex-direction: column; gap: 2px; } .storm .who b { font-size: 13px; line-height: 16px; font-stretch: 84%; } .storm .badge { width: 20px; height: 20px; font-size: 12px; box-shadow: none; } .storm .m { font-size: 13px; gap: 4px; }
   .call legend { margin-bottom: 5px; font-size: 15px; } .call button { min-height: 44px; } .dbl { padding: 0 12px; } .dbl span { font-size: 14px; } .recon { font-size: 14px; }
   .mk { --b: 24px; } .mk .badge { font-size: 13px; } .mk .nm { font-size: 13px; line-height: 20px; top: calc(var(--d) * -1 - 10px); padding: 0 7px; }
-  body:has(#tools .legend:not([hidden])):is([data-screen=brief], [data-screen=plant]) .cue { translate: -50% -54px; }
+  body:has(#tools .legend:not([hidden])):is([data-screen=brief], [data-screen=plant]) .cue, body[data-screen=race]:has(#tools.all .legend:not([hidden])) .cue { translate: -50% -54px; }
   .cue { width: calc(100% - 20px); bottom: 0; padding: 8px 12px 9px; gap: 10px; } .cue b { font-size: 15px; } .cue div > span { font-size: 13.5px; } .cue .badge { width: 26px; height: 26px; font-size: 14px; }
 
   [data-screen=race] #panel { padding: 0 10px calc(10px + var(--bot)); max-height: none; } .lanes { grid-template-columns: 1fr 1fr; grid-auto-rows: clamp(138px, 21dvh, 190px); gap: 8px; flex: none; } .lanes.n1 { grid-template-columns: 1fr; grid-auto-rows: 220px; }

@@ -99,11 +99,11 @@ export class Game {
     const paint = () => {
       const m = stage.mode || 'sat', o = $('.out', t); if (o) { o.hidden = m !== 'shear' && m !== 'air' && !stage.wind; if (o.hidden && this.dayTo) { $('input', o).value = 0; $('input', o).oninput(); } } $$('[data-l]', t).forEach((b) => b.setAttribute('aria-checked', b.dataset.l === m));
       $('#wind').setAttribute('aria-pressed', stage.wind);
-      const L = $('.legend', t); L.hidden = m === 'sat';
+      const L = $('.legend', t); L.hidden = m === 'sat' && !stage.wind;
       L.innerHTML = m === 'shear' ? `<b>Wind shear</b><i style="background:${gradient(shearColor, 0, 46)}"></i><span><em>0 kt, helps<span class="lg"> storms</span></em><em>45+, kills<span class="lg"> them</span></em></span>`
         : m === 'air' ? `<b>Humidity, 4 km up</b><i style="background:${gradient(airColor, 20, 88)}"></i><span><em>20%, <span class="lg">too </span>dry</em><em>90%, ideal</em></span>`
         : m === 'ocean' ? `<b>Ocean limit: winds this water can usually feed</b><i style="background:${gradient(heatColor, 40, 176)}"></i><span><em>40 kt</em><em><span class="lg">Cat 3</span><span class="sm">ocean limit</span></em><em>175 kt</em></span>`
-          : m === 'ir' ? `<b>Cloud-top temperature</b><i style="background:linear-gradient(90deg,#1c1c1c,#ccc 48%,#1a80db 50%,#0d2b8c 58%,#0f9e47 65%,#f5e629 74%,#ed2914 83%,#33050a 90%,#eee)"></i><span><em>warm sea</em><em>−80 °C, <span class="lg">tallest</span><span class="sm">tall</span> storms</em></span>` : '';
+          : m === 'ir' ? `<b>Cloud-top temperature</b><i style="background:linear-gradient(90deg,#1c1c1c,#ccc 48%,#1a80db 50%,#0d2b8c 58%,#0f9e47 65%,#f5e629 74%,#ed2914 83%,#33050a 90%,#eee)"></i><span><em>warm sea</em><em>−80 °C, <span class="lg">tallest</span><span class="sm">tall</span> storms</em></span>` : '<p>Winds push the storms along. Longer streaks are faster.</p>';
     };
     t.onclick = (e) => { const b = e.target.closest('[data-l]'); if (b) { stage.setMode(b.dataset.l); this.looked = true; paint(); if (document.body.dataset.screen === 'brief') cue(); } if (e.target.closest('#wind')) { stage.wind = !stage.wind; paint(); } };
     const o = $('.out input', t);

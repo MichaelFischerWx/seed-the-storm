@@ -122,13 +122,13 @@ export class Stage {
       if (!this.interactive || moved < 5) return;
       if (P.size === 2) {
         const [a, b] = [...P.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (pinch) this.zoom(d / pinch); pinch = d;
-      } else { this.trip = null; this.free = true; const k = 1 / this.degPx; this.cam.lon = wrap(this.cam.lon - (dx * k) / Math.max(0.4, Math.cos(this.cam.lat * RAD))); this.cam.lat = Math.max(-5, Math.min(58, this.cam.lat + dy * k)); this.parts = []; }
+      } else { this.trip = null; this.free = true; const k = 1 / this.degPx; this.cam.lon = wrap(this.cam.lon - (dx * k) / Math.max(0.4, Math.cos(this.cam.lat * RAD))); this.cam.lat = Math.max(-5, Math.min(58, this.cam.lat + dy * k)); }
     });
     const up = (e) => { if (P.delete(e.pointerId) && moved < 6 && this.onTap && e.type === 'pointerup') { const q = unproject(this.cam, e.clientX, e.clientY); if (q) this.onTap(q, e); } pinch = 0; };
     el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
     el.addEventListener('wheel', (e) => { if (!this.interactive || this.cam.tilt) return; e.preventDefault(); this.zoom(Math.exp(-e.deltaY * 0.0014)); }, { passive: false });
   }
-  zoom(k) { this.trip = null; this.free = true; const m = Math.min(this.frame.w, this.frame.h); this.cam.R = Math.max(m * 0.45, Math.min(m * 9, this.cam.R * k)); this.parts = []; }
+  zoom(k) { this.trip = null; this.free = true; const m = Math.min(this.frame.w, this.frame.h); this.cam.R = Math.max(m * 0.45, Math.min(m * 9, this.cam.R * k)); }
 
   // ---- layers & data -------------------------------------------------------
   /* Each round's weather brings its own background sky, always the same one for the same date. */
@@ -153,7 +153,7 @@ export class Stage {
     this._camera(dt); this._lens();
     this.time += (dt / 1000) * (this.timeRate == null ? 1 : this.timeRate);
     const k = 1 - Math.exp(-dt / 160);
-    for (const p of ['ir', 'clouds', 'night', 'dim']) v[p] = Math.abs(g[p] - v[p]) < 0.002 ? g[p] : lerp(v[p], g[p], k);
+    this._gust = lerp(this._gust || 0, this.wind ? 1 : 0, k); for (const p of ['ir', 'clouds', 'night', 'dim']) v[p] = Math.abs(g[p] - v[p]) < 0.002 ? g[p] : lerp(v[p], g[p], k);
     v.sun = this.sun = this.sun.map((x, i) => lerp(x, this.sunGoal[i], k * 0.3));
     if (g.layer && g.layer !== v.layer) { v.layerMix = lerp(v.layerMix, 0, Math.min(1, k * 1.6)); if (v.layerMix < 0.06) v.layer = g.layer; } else v.layerMix = lerp(v.layerMix, g.layer ? 1 : 0, k);
     for (const s of this.storms) s.clock = (s.clock == null ? (s.seed || 0) * 20 : s.clock) + spinRate(s.v) * (dt / 1000) * (reducedMotion() ? 0.25 : 1);
@@ -166,7 +166,7 @@ export class Stage {
     this._adapt(raw);                                  // before drawing: a resized canvas is an empty one
     const main = this.storms.map((s) => ({ ...s, size: Math.min(2.5, (s.size || 1) * boost) }));
     const cut = this.scene;                             // the Lab's cutaway takes over the picture once it has faded in
-    if (!cut || cut.mix < 1) this.globe.render({ x: 0, y: 0, w: this.w, h: this.h }, this.cam, { ...v, storms: main, time: this.time }); if (cut) cut.draw(dt); this.globe.blank = false; if (this.after) this.after(dt);
+    if (!cut || cut.mix < 1) this.globe.render({ x: 0, y: 0, w: this.w, h: this.h }, this.cam, { ...v, dim: v.dim * (1 - 0.24 * this._gust * (1 - v.layerMix)), storms: main, time: this.time }); if (cut) cut.draw(dt); this.globe.blank = false; if (this.after) this.after(dt);
     for (const w of this.windows) {
       const r = w.el.getBoundingClientRect(); if (r.width < 8 || r.bottom < 0 || r.top > this.h) continue;
       const s = w.storm(); if (!s) continue;
@@ -216,8 +216,10 @@ export class Stage {
 
   _draw(dt) {
     const c = this.ctx, d = this.di; c.restore(); c.save(); c.setTransform(d, 0, 0, d, 0, 0); this._hole(c);
-    if (this.wind && this.env && !this.trip && !reducedMotion()) this._particles(dt); else { c.clearRect(0, 0, this.w, this.h); this.parts = []; }
-    if (!this.tracks.length || this.cam.tilt > 0.35) { this._hadTracks = false; return; }   // lines and badges belong to the map, not to the window seat
+    c.clearRect(0, 0, this.w, this.h); if (this.cam.tilt > 0.35) return;               // lines, streaks and badges belong to the map, not to the window seat
+    this._lines(c); if (this.wind && this.env && !(this.trip && this.trip.dip > 0.2)) this._streaks(dt);   // hidden only while the camera flies far
+  }
+  _lines(c) {
     const pj = projector(this.cam), a = {}, b = {};
     c.lineCap = 'round'; c.lineJoin = 'round';
     for (const t of this.tracks) {
@@ -248,31 +250,49 @@ export class Stage {
     }
   }
 
-  /* Wind particles ride the same steering field that moves the storms. */
-  _particles(dt) {
-    const c = this.ctx, f = this.frame, N = Math.round(Math.min(MOBILE ? 260 : 720, (f.w * f.h) / 900));
-    if (this.tracks.length) c.clearRect(0, 0, this.w, this.h);
-    else { c.globalCompositeOperation = 'destination-in'; c.fillStyle = 'rgba(0,0,0,.93)'; c.fillRect(0, 0, this.w, this.h); c.globalCompositeOperation = 'source-over'; }
-    const fresh = () => { for (let k = 0; k < 6; k++) { const q = unproject(this.cam, f.x + Math.random() * f.w, f.y + Math.random() * f.h); if (q && q.lat > 0.5 && q.lat < 59) return { lat: q.lat, lon: q.lon, age: Math.random() * 90, tail: [] }; } return null; };
-    while (this.parts.length < N) { const p = fresh(); if (!p) break; this.parts.push(p); }
-    const day = this.env.start + this.view.day, pj = projector(this.cam), a = {}, step = (Math.min(110, dt) / 16) * 0.017, dark = this.view.layerMix > 0.4;
-    c.lineWidth = 1.15; c.strokeStyle = dark ? 'rgba(255,255,255,.62)' : 'rgba(214,236,255,.55)';
-    for (let i = 0; i < this.parts.length; i++) {
-      let p = this.parts[i]; p.age += dt / 16;
-      const W = p.age > 110 || p.lat < 0.5 || p.lat > 59 ? null : steerAt(this.env, day, p.lat, p.lon);
-      if (!W) { this.parts[i] = fresh() || p; this.parts[i].age = 0; continue; }
-      p.tail.push(p.lon, p.lat); if (p.tail.length > 26) p.tail.splice(0, 2);
-      p.lat += W[1] * step; p.lon = wrap(p.lon + (W[0] * step) / Math.max(0.3, Math.cos(p.lat * RAD)));
-      if (this.tracks.length) {
-        c.globalAlpha = Math.min(1, p.age / 12, (110 - p.age) / 15); c.beginPath(); let on = false;
-        for (let k = 0; k < p.tail.length; k += 4) { pj(p.tail[k], p.tail[k + 1], a); if (a.z < 0.05) continue; on ? c.lineTo(a.x, a.y) : c.moveTo(a.x, a.y); on = true; }
-        c.stroke();
-      } else {
-        const n = p.tail.length; pj(p.tail[n - 2], p.tail[n - 1], a); const x = a.x, y = a.y, z = a.z; pj(p.lon, p.lat, a); if (z < 0.05) continue;
-        c.globalAlpha = Math.min(1, p.age / 12); c.beginPath(); c.moveTo(x, y); c.lineTo(a.x, a.y); c.stroke();
+  /* Wind streaks ride the same steering field that moves the storms. Their length is a
+   * slice of time, so every screen shows the same picture whatever its frame rate, and
+   * slow tropical air is sped up until it reads: longer still means faster. A dark edge
+   * keeps them visible over bright cloud. They slide in beneath the tracks already drawn. */
+  _streaks(dt) {
+    const c = this.ctx, f = this.frame, small = this.w < 900, still = reducedMotion(), day = this.env.start + this.view.day, px = this.degPx, pj = projector(this.cam), a = {};
+    const TAIL = 0.95, LIFE = 2.9, GAP = 0.05, lw = small ? 2.1 : 1.9, pace = small ? 21 : 29, inside = (x, y, m) => x > f.x - m && x < f.x + f.w + m && y > f.y - m && y < f.y + f.h + m;
+    // One step along the wind, in degrees; null off the edge of the data.
+    const move = (p, sec) => {
+      const W = p.lat < 0.5 || p.lat > 59 ? null : steerAt(this.env, day, p.lat, p.lon); if (!W) return false;
+      const k = (pace * Math.pow(Math.hypot(W[0], W[1]) + 0.01, -0.4) * sec) / px; p.lat += W[1] * k; p.lon = wrap(p.lon + (W[0] * k) / Math.max(0.3, Math.cos(p.lat * RAD))); return true;
+    };
+    const born = (x, y, age) => { const q = unproject(this.cam, x, y); return q && q.lat > 0.5 && q.lat < 59 ? { lat: q.lat, lon: q.lon, age, lag: 0, tail: [q.lon, q.lat] } : null; };
+    if (still) {                                                                  // no motion wanted: a field of still arrows instead
+      const key = [this.cam.lon, this.cam.lat, this.cam.R, f.w, f.h, day].map((v) => v.toFixed(2)).join();
+      if (key !== this._field) {
+        this._field = key; this.parts = []; const g = small ? 46 : 60;
+        for (let y = f.y + g / 2, r = 0; y < f.y + f.h; y += g, r++) for (let x = f.x + (r % 2 ? g : g / 2); x < f.x + f.w; x += g) { const p = born(x, y, LIFE / 2); if (!p) continue; for (let k = 0; k < 12 && move(p, TAIL / 18); k++) p.tail.push(p.lon, p.lat); if (p.tail.length > 8) this.parts.push(p); }
       }
+    } else {
+      const N = Math.round(Math.min(420, (f.w * f.h) / (small ? 1450 : 1900))), fresh = (age) => { for (let k = 0; k < 6; k++) { const p = born(f.x + Math.random() * f.w, f.y + Math.random() * f.h, age); if (p) return p; } return null; }, sec = Math.min(110, dt) / 1000;
+      this._field = null; if (this.parts.length > N) this.parts.length = N; while (this.parts.length < N) { const p = fresh(Math.random() * LIFE * 0.7); if (!p) break; this.parts.push(p); }
+      this.parts.forEach((p, i) => {
+        p.age += sec; p.lag += sec; pj(p.lon, p.lat, a);
+        if (p.age > LIFE || a.z < 0.05 || !inside(a.x, a.y, 40) || !move(p, sec)) { this.parts[i] = fresh(0) || p; return; }
+        if (p.lag >= GAP) { p.lag = 0; p.tail.push(p.lon, p.lat); if (p.tail.length > (2 * TAIL) / GAP) p.tail.splice(0, 2); }
+      });
     }
-    c.globalAlpha = 1;
+    // Sort the pieces by brightness first, so a few hundred streaks take a few dozen strokes.
+    const F = 4, Q = 9, bright = Array.from({ length: F * Q }, () => new Path2D()), edge = Array.from({ length: F }, () => new Path2D()), eyes = this.storms.filter((s) => s.life == null || s.life > 0.3);
+    for (const p of this.parts) {
+      let near = 1; for (const s of eyes) near = Math.min(near, (Math.hypot(p.lat - s.lat, wrap(p.lon - s.lon)) - 0.5) / 1.1);                     // leave the eyes clear
+      const fade = Math.round(F * Math.max(0, Math.min(1, near, still ? 1 : p.age / 0.4, still ? 1 : (LIFE - p.age) / 0.6))) - 1; if (fade < 0) continue;
+      const P = []; for (let k = 0; k < p.tail.length; k += 2) { pj(p.tail[k], p.tail[k + 1], a); if (a.z > 0.05) P.push(a.x, a.y); } if (!still) { pj(p.lon, p.lat, a); P.push(a.x, a.y); }
+      const n = P.length / 2; if (n < 3) continue; const at = (t) => Math.min(n - 1, Math.round(t * (n - 1)));
+      for (let q = 0; q < Q; q++) { const from = at(q / Q), to = at((q + 1) / Q), L = bright[fade * Q + q]; if (to <= from) continue; L.moveTo(P[2 * from], P[2 * from + 1]); for (let k = from + 1; k <= to; k++) L.lineTo(P[2 * k], P[2 * k + 1]); }
+      const E = edge[fade], m = at(0.3); E.moveTo(P[2 * m], P[2 * m + 1]); for (let k = m + 1; k < n; k++) E.lineTo(P[2 * k], P[2 * k + 1]);
+      if (still) { const x = P[2 * n - 2], y = P[2 * n - 1], b = Math.atan2(y - P[2 * n - 5], x - P[2 * n - 6]); for (const L of [bright[fade * Q + Q - 1], E]) { L.moveTo(x - 6 * Math.cos(b - 0.55), y - 6 * Math.sin(b - 0.55)); L.lineTo(x, y); L.lineTo(x - 6 * Math.cos(b + 0.55), y - 6 * Math.sin(b + 0.55)); } }
+    }
+    c.save(); c.globalCompositeOperation = 'destination-over'; c.lineJoin = 'round'; c.strokeStyle = '#fff';
+    for (let i = F * Q - 1; i >= 0; i--) { const q = ((i % Q) + 1) / Q; c.lineCap = q === 1 ? 'round' : 'butt'; c.globalAlpha = 0.96 * ((Math.floor(i / Q) + 1) / F) * Math.pow(q, 1.2); c.lineWidth = lw * (0.4 + 0.6 * q); c.stroke(bright[i]); }
+    c.lineCap = 'round'; c.strokeStyle = '#04101c'; c.lineWidth = lw + 2.2; edge.forEach((E, i) => { c.globalAlpha = (0.4 * (i + 1)) / F; c.stroke(E); });
+    c.restore();
   }
 
   /* Panels hold live close-ups, so nothing may be inked across them. */
