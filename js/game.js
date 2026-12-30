@@ -376,7 +376,7 @@ export function summary(app, D) {
     <div class="go"><button class="btn sg">${icon('share')}Share</button><button class="btn primary hm">${D.mode === 'daily' ? 'Done' : 'Play again'}</button></div>`;
   $('.sg').onclick = () => shareGame(stage, D); $('.hm').onclick = () => (D.mode === 'daily' ? app.home() : app.play(Game.season(app, D.game.basin)));
   const hero = () => { stage.storms = D.top ? [{ lat: 22, lon: -50, v: D.top.s.peakV, shear: 5, dir: 0.2, seed: D.top.s.look, cast: D.top.s.cast, clock: 10, size: D.top.s.size || 1 }] : [];
-    app.settle(); $('#tools').innerHTML = D.top ? `<p class="best"><b>${esc(D.top.s.name)}, ${kt5(D.top.s.peakV)} kt</b><span>The strongest storm of this game</span></p>` : ''; stage.beside({ lon: -50, lat: 22 }, 2400, { half: innerWidth < 900 ? 3.6 : 4.4, turn: 0.02, fy: innerWidth < 900 ? 0.18 : 0.05, dusk: true }); };
+    app.settle(); $('#tools').innerHTML = D.top ? `<p class="best"><b>${esc(D.top.s.name)}, ${kt5(D.top.s.peakV)} kt</b><span>${D.rows.filter((r) => r.best === kt5(D.top.s.peakV)).length > 1 ? 'Tied for the strongest storm of this game' : 'The strongest storm of this game'}</span></p>` : ''; stage.beside({ lon: -50, lat: 22 }, 2400, { half: innerWidth < 900 ? 3.6 : 4.4, turn: 0.02, fy: innerWidth < 900 ? 0.18 : 0.05, dusk: true }); };
   hero(); if ($('.chartb')) trackChart(app, D, hero); $('h2').focus({ preventScroll: true });
 }
 

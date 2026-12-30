@@ -76,7 +76,7 @@ export class Lab {
     const p0 = this.storm(S); stage.storms = [p0]; app.settle(); look(1500); stage.globe.lean(true);
     const D = $('.dial'), kt = $('.kt b', D), ct = $('.ct', D), bar = $('.gauge i', D), mk = $('.gauge u', D), now = $('.now', D); let hold = 0;
     stage.onTick = (dt) => {
-      const hrs = (dt / 1000) * HPS, mpi = mpiFromSst(S.sst); S.posNow += (S.pos - S.posNow) * (1 - Math.exp(-dt / 500));
+      dt = Math.min(110, dt); const hrs = (dt / 1000) * HPS, mpi = mpiFromSst(S.sst); S.posNow += (S.pos - S.posNow) * (1 - Math.exp(-dt / 500));
       const st = this.storm(S), lf = st.lf, e = { mpi, shear: S.shear, rh: S.rh, hm: 35, gm: 6.5, ut: S.fwd / MS_KT, lf }, q = step(S, e, e, hrs); S.v = Math.max(18, q.v); S.m = Math.max(S.v < 40 ? Math.min(0.3, startMoisture(S.v, e, 0)) : 0, q.m); S.was = Math.max(S.was, S.v); if (S.v < 40) S.was = S.v;
       if (lf > 0.5) { if (!S.landAt) S.landAt = S.v; } else if (lf < 0.2) S.landAt = 0;
       const old = stage.storms[0]; stage.storms = [{ ...st, v: S.v, clock: old ? old.clock : 5 }];

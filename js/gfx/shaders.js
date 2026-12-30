@@ -489,8 +489,9 @@ void main(){
   vis = vis*mix(.018, 1., sunUp) + lights*lights*(1.-sunUp)*(1.-body)*2.4 + white*A*(1.-sunUp)*vec3(.010,.016,.030);
 #ifdef TILT
   if (uBolt.w > 0.){                                                            // lit from inside, so the thickest cloud glows and the gaps stay dark
-    float d = length(uRot*gc - uBolt.xyz)*DEG;
-    vis += vec3(.70,.80,1.)*uBolt.w*(exp(-d*d*9.)*1.1 + exp(-d*2.6)*.30)*smoothstep(.15, .55, c.r)*A*(.30 + .70*c.g)*uNightAmt;
+    vec3 at = uRot*gc; vec2 bq = (at.xy + at.z*vec2(.37, .61))*3.1; float d = length(at - uBolt.xyz)*DEG, lump = textureLod(uNoise, bq, 1.).g*.65 + textureLod(uNoise, bq*2.7, 0.).r*.35;
+    d *= mix(2.1, .75, smoothstep(.34, .66, lump));                             // towers catch the light and the cloud between them hides it
+    vis += vec3(.66,.78,1.)*uBolt.w*(exp(-d*d*11.)*.95 + exp(-d*2.2)*.42)*mix(.35, 1.25, smoothstep(.30, .70, lump))*smoothstep(.15, .55, c.r)*A*(.30 + .70*c.g)*uNightAmt;
   }
   float haze = mix(pow(1.-mu, 2.6)*.62, .92*(1. - exp(-.042/max(mu, .012))), smoothstep(0., .5, uTilt.y));   // the air you look through
   vis = mix(vis, mix(vec3(.16,.34,.62), vec3(.34,.52,.78), smoothstep(.2, .9, haze))*mix(.10, 1., sunUp), haze);
@@ -530,9 +531,8 @@ void main(){
     vec3 mixd = lc*(.62 + .55*lum) ;
     col = mix(col, mix(under, mixd, a), uLayerMix*band);
     col = mix(col, mix(vec3(.07,.09,.12), vec3(.16,.18,.20), dot(day, vec3(1.)))+lum*.22, uLayerMix*land*(uLayer > 1.5 && uLayer < 2.5 ? .88 : .55));
-    // Past the equator (and 60 N) there is no weather on file: quieter, and hatched, so it reads as unknown.
-    float diag = eq.x*360. + ll.y, hw = fwidth(diag), hatch = 1.-smoothstep(.5*dpr, 1.5*dpr, abs(fract(diag/max(1.1, hw*9.))-.5)*max(1.1, hw*9.)/max(hw, 1e-5));
-    vec3 quiet = vec3(dot(col, vec3(.3,.5,.2)))*.62 + vec3(.012,.03,.05); col = mix(col, quiet + hatch*.055*smoothstep(.25, .6, mu), uLayerMix*(1.-band)*.9);
+    // Past the equator (and 60 N) there is no weather on file: one dark, even tone, so it reads as unknown.
+    vec3 quiet = dot(col, vec3(.3,.5,.2))*vec3(.30,.34,.38) + vec3(.030,.058,.086); col = mix(col, quiet, uLayerMix*(1.-band)*.94);
     float shore = 1.-smoothstep(.3, 1.5, abs(cpx)/dpr);
     col = mix(col, vec3(.94,.97,1.), shore*uLayerMix*mix(.3, .65, band));
   }

@@ -145,14 +145,15 @@ export class Stage {
     // Phones: a scenic view that only drifts needs half the frames. It spares the battery.
     const idle = MOBILE && this.cam.tilt > 0.3 && !this.trip && !this.onTick && !this.orbit; if (idle && !this.globe.blank && (this._odd = !this._odd)) return;
     const raw = (now - this._last) / (idle ? 2 : 1), gap = now - this._last; this._last = now; if (document.hidden || this.paused) return;
-    const dt = Math.min(110, gap), v = this.view, g = this.goal;
+    // One long frame is a hitch, so ease over it; several in a row are a slow computer, so keep to the real clock.
+    const dt = Math.min(gap > 110 && this._gap > 110 ? 700 : 110, gap), v = this.view, g = this.goal; this._gap = gap;
     if (this.onTick) this.onTick(dt);
     this._camera(dt); this._lens();
     this.time += (dt / 1000) * (this.timeRate == null ? 1 : this.timeRate);
     const k = 1 - Math.exp(-dt / 160);
     for (const p of ['ir', 'clouds', 'night', 'dim']) v[p] = Math.abs(g[p] - v[p]) < 0.002 ? g[p] : lerp(v[p], g[p], k);
     v.sun = this.sun = this.sun.map((x, i) => lerp(x, this.sunGoal[i], k * 0.3));
-    if (g.layer && g.layer !== v.layer) { v.layerMix = lerp(v.layerMix, 0, k * 1.6); if (v.layerMix < 0.06) v.layer = g.layer; } else v.layerMix = lerp(v.layerMix, g.layer ? 1 : 0, k);
+    if (g.layer && g.layer !== v.layer) { v.layerMix = lerp(v.layerMix, 0, Math.min(1, k * 1.6)); if (v.layerMix < 0.06) v.layer = g.layer; } else v.layerMix = lerp(v.layerMix, g.layer ? 1 : 0, k);
     for (const s of this.storms) s.clock = (s.clock == null ? (s.seed || 0) * 20 : s.clock) + spinRate(s.v) * (dt / 1000) * (reducedMotion() ? 0.25 : 1);
 
     // Real storms are small on a basin map; enlarge them until they read.
@@ -235,7 +236,7 @@ export class Stage {
     else { c.globalCompositeOperation = 'destination-in'; c.fillStyle = 'rgba(0,0,0,.93)'; c.fillRect(0, 0, this.w, this.h); c.globalCompositeOperation = 'source-over'; }
     const fresh = () => { for (let k = 0; k < 6; k++) { const q = unproject(this.cam, f.x + Math.random() * f.w, f.y + Math.random() * f.h); if (q && q.lat > 0.5 && q.lat < 59) return { lat: q.lat, lon: q.lon, age: Math.random() * 90, tail: [] }; } return null; };
     while (this.parts.length < N) { const p = fresh(); if (!p) break; this.parts.push(p); }
-    const day = this.env.start + this.view.day, pj = projector(this.cam), a = {}, step = (dt / 16) * 0.017, dark = this.view.layerMix > 0.4;
+    const day = this.env.start + this.view.day, pj = projector(this.cam), a = {}, step = (Math.min(110, dt) / 16) * 0.017, dark = this.view.layerMix > 0.4;
     c.lineWidth = 1.15; c.strokeStyle = dark ? 'rgba(255,255,255,.62)' : 'rgba(214,236,255,.55)';
     for (let i = 0; i < this.parts.length; i++) {
       let p = this.parts[i]; p.age += dt / 16;
