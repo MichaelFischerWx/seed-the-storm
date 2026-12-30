@@ -177,7 +177,7 @@ h1 { font-size: clamp(46px, 5.6vw, 78px); font-stretch: 118%; font-weight: 800; 
 
 /* overlays */
 #toast { position: fixed; left: 50%; top: calc(70px + var(--top)); translate: -50% -12px; width: max-content; max-width: min(440px, calc(100vw - 32px)); padding: 12px 18px; border-radius: var(--r); background: var(--cloud); color: #0a1824; font-weight: 580; font-size: 15.5px; line-height: 1.35; opacity: 0; pointer-events: none; transition: opacity .25s, translate .25s; z-index: 9; } #toast.on { opacity: 1; translate: -50% 0; }
-dialog { border: 0; color: inherit; background: var(--panel); border-radius: 18px; padding: 26px; width: min(560px, calc(100vw - 24px)); max-height: min(86dvh, 820px); overflow: auto; scrollbar-width: thin; } dialog[open] { display: grid; gap: 14px; } dialog.wide { width: min(980px, calc(100vw - 24px)); } dialog.small { width: min(420px, calc(100vw - 24px)); } dialog::backdrop { background: #02080ebf; }
+dialog { border: 0; color: inherit; background: var(--panel); border-radius: 18px; padding: 26px; width: min(560px, calc(100vw - 24px)); max-height: min(86dvh, 820px); overflow: auto; scrollbar-width: thin; } dialog[open] { display: grid; gap: 14px; } dialog.wide { width: min(980px, calc(100vw - 24px)); } dialog.mid { width: min(660px, calc(100vw - 24px)); } .card { width: 100%; height: auto; border-radius: 12px; } textarea { width: 100%; resize: none; font: inherit; font-size: 15px; line-height: 1.45; color: inherit; background: var(--lift); border: 0; border-radius: var(--r); padding: 12px 14px; } a.btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; color: inherit; } dialog.small { width: min(420px, calc(100vw - 24px)); } dialog::backdrop { background: #02080ebf; }
 dialog .x { position: sticky; top: -6px; justify-self: end; margin: -8px -8px -52px 0; z-index: 2; background: var(--lift); } dialog h2 { padding-right: 52px; }
 .notes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); gap: 22px 26px; margin-top: 6px; }
 
@@ -216,6 +216,7 @@ dialog .x { position: sticky; top: -6px; justify-self: end; margin: -8px -8px -5
   .basins { gap: 5px; padding: 0 10px 12px; } .basins button { padding: 0 11px; font-size: 14px; }
   dialog { padding: 20px; }
 }
+@media (max-width: 899px) { .time .yr { display: none; } }
 @media (max-width: 380px) { .storms { gap: 4px; } .storm { padding: 7px 2px; } .storm .m { font-size: 12px; gap: 3px; } .storm .m i { width: 7px; height: 7px; } .storm .who { gap: 3px; } .storm .who b { font-size: 12.5px; } .storm .badge { width: 18px; height: 18px; font-size: 11px; } .cols { font-size: 12px; padding-right: 0; } }
 /* Upright phones: only the comparison shows until a storm is picked, then the rest slides up. */
 @media (max-width: 599px) and (orientation: portrait) {

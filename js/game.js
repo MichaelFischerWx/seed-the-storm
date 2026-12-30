@@ -113,7 +113,7 @@ export class Game {
     if (!reducedMotion()) for (const e of [p, $('#tools')]) e.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' });
     this.fit(420);
   }
-  stamp(d, names = MONTHS) { const s = $('#stamp'); if (s) s.textContent = `${d.getUTCDate()} ${names[d.getUTCMonth() + 1]} ${d.getUTCFullYear()}`; }
+  stamp(d, names = MONTHS) { const s = $('#stamp'); if (s) s.innerHTML = `${d.getUTCDate()} ${names[d.getUTCMonth() + 1]}<span class="yr"> ${d.getUTCFullYear()}</span>`; }
   poses(hr, storms = this.R.storms.concat(this.R.extra || [])) {
     return storms.map((s, k) => { const old = this.stage.storms[k]; return { ...stormAt(s, hr), clock: old && old.seed === s.look ? old.clock : s.look * 40 }; });
   }

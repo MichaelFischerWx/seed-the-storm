@@ -8,7 +8,7 @@ import { kt5, catIndex } from './sim/model.js';
 import { MONTHS, BASINS } from './sim/deal.js';
 import { strength } from './sim/story.js';
 import { LOW_SUN, HEAD } from './stage.js';
-import { toast, track, catColor, STORM } from './ui/kit.js';
+import { $, modal, icon, toast, track } from './ui/kit.js';
 
 const page = () => location.origin + location.pathname;
 const spot = (s) => `${s.seed.lat.toFixed(3)}_${s.seed.lon.toFixed(3)}`;
@@ -42,7 +42,12 @@ async function send(text, url, blob, file) {
     if (navigator.canShare({ files: [f] })) { try { await navigator.share({ text: `${text}\n${url}`, files: [f] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   }
   if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ text, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
-  try { await navigator.clipboard.writeText(`${text}\n${url}`); toast('Copied. Paste it anywhere'); } catch { window.prompt('Copy this:', `${text}\n${url}`); }
+  // On a computer: show the card, then let people take the picture, the words or both.
+  const words = `${text}\n${url}`, src = blob ? URL.createObjectURL(blob) : '', pic = blob && navigator.clipboard && window.ClipboardItem;
+  const d = modal(`<h2>Share it</h2>${src ? `<img class="card" src="${src}" width="1200" height="630" alt="A picture card of your result">` : ''}<textarea readonly rows="4" aria-label="Text to share"></textarea><p class="sub" role="status" hidden></p><div class="go">${src ? `<a class="btn" download="${file}" href="${src}">Save picture</a>` : ''}${pic ? '<button class="btn" id="cp">Copy picture</button>' : ''}<button class="btn primary" id="cw">${icon('share')}Copy text</button></div>`, 'mid');
+  const t = $('textarea', d), say = (m) => { const e = $('[role=status]', d); e.hidden = false; e.textContent = m; }; t.value = words; d.addEventListener('close', () => { if (src) setTimeout(() => URL.revokeObjectURL(src), 1000); }, { once: true });
+  $('#cw', d).onclick = async () => { try { await navigator.clipboard.writeText(words); toast('Copied. Paste it anywhere'); d.close(); } catch { t.select(); say('Press Ctrl or Cmd and C to copy.'); } };
+  if (pic) $('#cp', d).onclick = async () => { try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); toast('Picture copied'); d.close(); } catch { say('This browser will not copy pictures. Save it instead.'); } };
 }
 
 export async function shareStorm(stage, R, s) {
