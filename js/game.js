@@ -271,7 +271,7 @@ export class Game {
     const sh = $('.sh'); if (sh) sh.onclick = () => shareStorm(stage, R, storms[this.sel]);
     $('.plant').onclick = () => this.plant(S.best);
     $('h2').focus({ preventScroll: true }); $('#live').textContent = `${head} Plus ${S.total} points.`;
-    loadClimo().then((c) => { const e = $('.climo'); const t = c && percentile(c, basin.key, env.month, w.peakV); if (e && t) e.innerHTML = `${esc(w.name)}’s ${S.best} kt beats about <b>${t}%</b> of the real ${MONTHS[env.month]} storms in the ${basin.name} from 1991 to 2020.`; });
+    loadClimo().then((c) => { const e = $('.climo'); const t = c && percentile(c, basin.key, env.month, w.peakV); if (e && t) e.innerHTML = `${esc(w.name)}’s ${S.best} kt beats about <b>${t}%</b> of the real ${MONTHS[env.month]} storms in the ${basin.name}${basin.key === 'nio' ? ' Ocean' : ''} from 1991 to 2020.`; });
   }
 
   // ---- plant your own --------------------------------------------------------

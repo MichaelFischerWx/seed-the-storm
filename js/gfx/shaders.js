@@ -260,7 +260,7 @@ export const SHADE = `#version 300 es
 precision highp float; precision highp sampler3D;
 out vec4 o;
 ${VIEW}
-uniform sampler2D uCloud, uDay, uNight, uCoast, uNoise, uMpi;
+uniform sampler2D uCloud, uDay, uGround, uNight, uCoast, uNoise, uMpi;
 uniform sampler3D uEnv, uAir;
 uniform vec4 uEnvT;
 uniform vec2 uCloudRes, uCloudOrg; uniform float uCloudScale;
@@ -353,22 +353,22 @@ void main(){
   vec2 eq = vec2((ll.x + 180.)/360., (90. - ll.y)/180.);
   float mu = sqrt(max(0., 1. - r2));
 #ifdef TILT
-  float away = lean(g0).z, lod = max(0., log2(4096.*away/(TAU*R*sqrt(max(.1, mu)))));
+  float away = lean(g0).z, lod = max(0., log2(6144.*away/(TAU*R*sqrt(max(.1, mu)))));
 #else
-  float away = 1., lod = max(0., log2(4096./(TAU*R)));
+  float away = 1., lod = max(0., log2(6144./(TAU*R)));
 #endif
   float coast = textureLod(uCoast, eq, max(0., lod-.5)).r - .5;             // + land
-  float cpx = coast*2.*12.*(TAU*R/4096.);                                     // px from shore
+  float cpx = coast*2.*16.*(TAU*R/6144.);                                     // px from shore
   float land = smoothstep(-.7, .7, cpx/dpr*1.4);
 
   // --- surface
-  vec3 day = textureLod(uDay, eq, lod).rgb; day *= day;                      // cheap linearise
-  vec3 sea = vec3(.004,.021,.046) + day/(1. + 6.*day.b)*vec3(.40,.72,.70);
-  float shelf = smoothstep(-22., 0., cpx/(TAU*R/4096.)) * (1.-land);
-  sea += vec3(.0,.020,.026)*shelf*shelf;
-  vec3 ground = day*1.62/(1. + .85*day) + vec3(.005,.009,.015);
-  // Islands too small for the land picture show open water there, so give them forest.
-  ground = mix(ground, vec3(.030,.058,.026), smoothstep(-.004, .012, day.b - max(day.r, day.g))*(1. - smoothstep(.10, .25, day.g)));
+  vec3 day = textureLod(uDay, eq, max(0., lod - .6)).rgb; day *= day;          // cheap linearise
+  float fine = exp2((textureLod(uGround, eq, lod).r - .502)*4.);
+  vec3 sea = vec3(.005,.024,.053) + vec3(.10,.95,1.)*max(0., day.b - day.r*1.3);   // turquoise over shallow banks
+  float shelf = smoothstep(-7., 0., coast*32.) * (1.-land);
+  sea += vec3(.002,.008,.008)*shelf*shelf;
+  sea *= .90 + .20*textureLod(uNoise, eq*vec2(6., 3.), max(0., log2(6.*512./(TAU*R)))).r;   // plankton and swell: no two patches of sea are quite the same blue
+  day *= fine; vec3 ground = day*1.62/(1. + .85*day) + vec3(.005,.009,.015);
   vec3 col = mix(sea, ground, land);
   // Sunlight on the water: a broad sheen with a brighter heart, as wide as the waves are rough.
   float half_ = max(0., dot(normalize(uSun - rd), g0));

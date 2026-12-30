@@ -205,7 +205,9 @@ do not disturb the invented ones. The dealer only draws months listed in `data/m
 pack works for testing. Point elsewhere with `window.SEEDSTORM_DATA = { base: 'https://…' }`.
 
 `assets/earth/` is built by `migrate/build_earth.py` from NASA Blue Marble, NASA Black
-Marble and Natural Earth coastlines. `assets/clouds/` and `js/gfx/plates.js` are built by
+Marble, and Natural Earth coastlines and shaded relief. Land color is stored small and fine
+detail in one extra channel, much as a JPEG does it. The sea is painted as it looks from
+space, an even dark blue with turquoise only over the shallowest banks. `assets/clouds/` and `js/gfx/plates.js` are built by
 `migrate/build_clouds.py`, which reads the GOES archives on Amazon S3 directly.
 
 ## Leaderboard (optional)
@@ -222,5 +224,6 @@ Contains modified Copernicus Climate Change Service information (ERA5), partly b
 WeatherBench 2 (Google Research). Upper-ocean climatology from the
 [NOAA UFS replay](https://psl.noaa.gov/data/ufs_replay/) (NOAA PSL, CC BY 4.0). IBTrACS from
 NOAA NCEI, storm names from HURDAT2. Cloud imagery from NOAA GOES-16, 17 and 18, in the
-public domain. Blue Marble and Black Marble from NASA. Coastlines from Natural Earth. Typeface:
+public domain. Blue Marble and Black Marble from NASA. Coastlines and
+relief from Natural Earth. Typeface:
 Archivo, under the SIL Open Font License (`assets/fonts/OFL.txt`).

@@ -105,7 +105,7 @@ export class Globe {
 
     const px = (r, g, b) => new Uint8Array([r, g, b, 255]);
     const one = (c) => { const t = this._tex(gl.TEXTURE_2D, gl.LINEAR, gl.LINEAR, gl.REPEAT, gl.CLAMP_TO_EDGE); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, c); return t; };
-    this.tDay = one(px(18, 34, 62)); this.tNight = one(px(0, 0, 0)); this.tCoast = one(px(0, 0, 0)); this.tMpi = one(px(110, 0, 0));
+    this.tDay = one(px(18, 34, 62)); this.tNight = one(px(0, 0, 0)); this.tCoast = one(px(0, 0, 0)); this.tGround = one(px(128, 0, 0)); this.tMpi = one(px(110, 0, 0));
     this.tEnv = this._tex(gl.TEXTURE_3D, gl.LINEAR, gl.LINEAR, gl.REPEAT, gl.CLAMP_TO_EDGE);
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 128, 0]));
     this.tAir = this._tex(gl.TEXTURE_3D, gl.LINEAR, gl.LINEAR, gl.REPEAT, gl.CLAMP_TO_EDGE);
@@ -171,7 +171,7 @@ export class Globe {
       const [w, h] = SKY, k = this._tex(gl.TEXTURE_2D, gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR, gl.REPEAT, gl.CLAMP_TO_EDGE); gl.texStorage2D(gl.TEXTURE_2D, 12, gl.RG8, w, h);
       this._pack(v, t, k, null, w, h); gl.bindTexture(gl.TEXTURE_2D, k); gl.generateMipmap(gl.TEXTURE_2D); this.tSky = k;
     });
-    return Promise.all([up('tDay', 'rgb', 'earth/day.webp', true), up('tCoast', 'r', 'earth/coast.png', true), up('tNight', 'r', 'earth/night.webp', true), up('tDetail', 'r', 'clouds/detail.webp', true), sky]);
+    return Promise.all([up('tDay', 'rgb', 'earth/day.webp', true), up('tCoast', 'r', 'earth/coast.webp', true), up('tGround', 'r', 'earth/ground.webp', true), up('tNight', 'r', 'earth/night.webp', true), up('tDetail', 'r', 'clouds/detail.webp', true), sky]);
   }
 
   /* Fetch storm plates (indices into PLATES). Resolves when they are all on the GPU. */
@@ -258,7 +258,7 @@ export class Globe {
     if (o.round) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); }
     gl.uniform4f(u.uView, vx, vy, R, d); if (T) gl.uniform4f(u.uTilt, Math.cos(tilt), Math.sin(tilt), near, tall); gl.uniformMatrix3fv(u.uRot, false, M); gl.uniform2f(u.uOrg, X, Y);
     bind(0, gl.TEXTURE_2D, this.tNoise, u.uNoise); bind(1, gl.TEXTURE_3D, this.tEnv, u.uEnv); bind(2, gl.TEXTURE_2D, this.tCoast, u.uCoast); bind(7, gl.TEXTURE_3D, this.tAir, u.uAir);
-    bind(3, gl.TEXTURE_2D, this.tCloud, u.uCloud); bind(4, gl.TEXTURE_2D, this.tDay, u.uDay); bind(5, gl.TEXTURE_2D, this.tNight, u.uNight); bind(6, gl.TEXTURE_2D, this.tMpi, u.uMpi);
+    bind(3, gl.TEXTURE_2D, this.tCloud, u.uCloud); bind(4, gl.TEXTURE_2D, this.tDay, u.uDay); bind(5, gl.TEXTURE_2D, this.tNight, u.uNight); bind(6, gl.TEXTURE_2D, this.tMpi, u.uMpi); bind(8, gl.TEXTURE_2D, this.tGround, u.uGround);
     gl.uniform4f(u.uEnvT, day, this.envDays ? 1 : 0, 0, 0);
     gl.uniform2f(u.uCloudRes, cw, ch); gl.uniform2f(u.uCloudOrg, 0, foot * q); gl.uniform1f(u.uCloudScale, q);
     gl.uniform1f(u.uIR, o.ir || 0); gl.uniform1f(u.uLayer, o.layer || 0); gl.uniform1f(u.uLayerMix, o.layerMix || 0);
