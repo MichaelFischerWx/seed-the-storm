@@ -44,6 +44,7 @@ const EPS = 0.33, KAP = 0.1, HEAT = 1 - EPS - KAP;
 const PI_SCALE = 1.35;                       // the pack's potential intensity -> the model's Vp
 const VENT = 1.55, RH_REF = 0.6;             // χ at 60% humidity; scales with the saturation deficit
 const SHEAR_FLOOR = 1.6;                     // m/s; no storm sits in perfectly still air
+const TORN = 0.33, TORN_FROM = 22, TORN_BY = 48;   // shear (kt) that tears a storm open however moist the air: see dryness()
 const START_KT = 35, START_TREND = 0.3;      // a just-named storm, strengthening slowly (kt, kt/h)
 const LAND = 0.085, V_LAND = 13.35 / MS_KT;
 // Rougher ground slows the surface wind by about a tenth, on top of the decay.
@@ -114,7 +115,11 @@ export function headingAt(env, day, lat, lon, near) {
 // ---- intensity ---------------------------------------------------------------
 /* Conditions the equations see. All plain numbers:
  *   mpi kt · shear kt · rh % · hm m · gm K/100 m · ut m/s (forward speed) · lf 0..1 */
-const vent = (e) => VENT * Math.max(0.02, 1 - e.rh / 100) / (1 - RH_REF) * Math.hypot(e.shear / MS_KT, SHEAR_FLOOR);
+const ease = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+/* How dry the air is that reaches the core. Strong shear tilts a storm until its top
+ * slides off its center, and then even moist surroundings cannot keep the core sealed. */
+const dryness = (e) => Math.max(0.02, 1 - e.rh / 100, TORN * ease(TORN_FROM, TORN_BY, e.shear));
+const vent = (e) => VENT * dryness(e) / (1 - RH_REF) * Math.hypot(e.shear / MS_KT, SHEAR_FLOOR);
 /* Ventilation index: how hard outside air works against a storm here, relative to
  * the ocean's push (Tang and Emanuel 2012). Below about 0.1 is friendly. */
 export const ventilation = (e) => vent(e) / Math.max(5, (e.mpi / MS_KT) * PI_SCALE);
@@ -148,7 +153,7 @@ export function steadyState(e) {
 /* Pacific coast of the Americas, lon as a function of lat. West of it an
  * Atlantic storm has changed basins and stops counting. */
 const PAC = [[7, -81], [10, -84], [12, -87], [14, -89], [16, -92], [18, -95], [20, -100], [22, -105], [25, -110]];
-function pacCoast(lat) {
+export function pacCoast(lat) {
   if (lat <= PAC[0][0]) return PAC[0][1];
   for (let k = 1; k < PAC.length; k++) if (lat <= PAC[k][0]) { const f = (lat - PAC[k - 1][0]) / (PAC[k][0] - PAC[k - 1][0]); return PAC[k - 1][1] + f * (PAC[k][1] - PAC[k - 1][1]); }
   return PAC[PAC.length - 1][1];

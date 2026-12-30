@@ -1,6 +1,6 @@
 /* deal.js — basins, where storms tend to form, and how a round is dealt. */
 import { bilinear, yearsFor, loadMonth } from './era5.js';
-import { integrate, grow, draw, ventilation, kt5, RACE_DAYS } from './model.js';
+import { integrate, grow, draw, ventilation, kt5, pacCoast, RACE_DAYS } from './model.js';
 
 export const MONTHS = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const MON = MONTHS.map((m) => m.slice(0, 3));
@@ -89,7 +89,7 @@ function candidate(r, env, basin) {
   const blobs = GENESIS[basin.key][env.month], tot = blobs.reduce((s, b) => s + b[3], 0);
   let x = r() * tot, b = blobs[0]; for (const q of blobs) { x -= q[3]; if (x <= 0) { b = q; break; } }
   const lat = grid3(b[0] + gauss(r) * b[2]), lon = grid3(b[1] + gauss(r) * b[2]), [a0, a1, o0, o1] = basin.box;
-  if (lat < a0 || lat > a1 || lon < o0 || lon > o1 || !isWarmOcean(env, lat, lon)) return null;
+  if (lat < a0 || lat > a1 || lon < o0 || lon > o1 || !isWarmOcean(env, lat, lon) || (basin.key === 'epac' && lon > pacCoast(lat))) return null;   // the Bay of Campeche is another ocean
   return { lat, lon };
 }
 const GENESIS_VENT = 0.16;
@@ -116,7 +116,7 @@ export function deal(r, env, basin, frac, used) {
   let best = null, top = 0;
   for (let t = 0; t < 8; t++) {
     env.start = startIndex(env, t ? r() : frac);
-    const d = tryDeal(r, env, basin, 4, used), pk = d.length === 4 ? Math.max(...d.map((s) => s.peakV)) : 0;
+    const d = tryDeal(r, env, basin, 4, used), pk = d.length === 4 ? Math.max(...d.map((s) => s.peakV)) * (hostile(d) ? 0.6 : 1) : 0;
     if (pk > top) { top = pk; best = { d, start: env.start }; }
     if (top >= 60) break;
   }
@@ -136,6 +136,8 @@ export async function dealRound(r, key, month, onProgress, used) {
   if (!pick) throw new Error('no storms could form here');
   pick.env.start = pick.start; return pick;
 }
+/* No one can start in shear that tears storms apart: nothing to choose between. */
+const hostile = (set) => set.every((s) => s.track[0].shear > 28);
 function tryDeal(r, env, basin, n, used) {
   const tricky = r() < 0.2, goal = 78 + 72 * r();            // the winner's peak to aim for, so no one category is a safe call
   const pool = [];
@@ -154,7 +156,7 @@ function tryDeal(r, env, basin, n, used) {
     const pk = set.map((s) => kt5(s.peakV)).sort((a, b) => b - a), first = set.map((s) => s.track[0]);
     const win = set.reduce((a, b) => (b.peakV > a.peakV ? b : a));
     const calm = Math.min(...first.map((p) => p.shear)), trap = (win.track[0].shear > calm + 4) === tricky ? 1 : 0;
-    return 1.3 * (1 - Math.min(1, Math.abs(pk[0] - goal) / 55)) + 0.7 * Math.min(1, (pk[0] - pk[1]) / 15) + 0.25 * Math.min(1, (pk[1] - pk[3]) / 35) + 0.45 * Math.min(1, pk[2] / 70) + 0.3 * trap + 0.6 * whim;
+    return 1.3 * (1 - Math.min(1, Math.abs(pk[0] - goal) / 55)) + 0.7 * Math.min(1, (pk[0] - pk[1]) / 15) + 0.25 * Math.min(1, (pk[1] - pk[3]) / 35) + 0.45 * Math.min(1, pk[2] / 70) + 0.3 * trap + 0.6 * whim - (hostile(set) ? 1.2 : 0);
   };
   const sets = [];
   for (let t = 0; t < 70; t++) {

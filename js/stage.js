@@ -171,10 +171,16 @@ export class Stage {
       const s = w.storm(); if (!s) continue;
       const span = w.span || 10.5, R = (Math.min(r.width, r.height * (w.fit || 1.25)) / span) / RAD;
       this.globe.render({ x: r.left, y: r.top, w: r.width, h: r.height }, { lon: s.lon, lat: s.lat, R, x: r.left + r.width * (w.ax || 0.5), y: r.top + r.height * (w.ay || 0.5) },
-        { ...v, layer: 0, layerMix: 0, dim: 1, ir: w.ir != null ? w.ir : v.ir, storms: w.only ? [s] : this.storms, time: this.time, round: w.round || 0, quality: 0.85 });
+        { ...v, layer: 0, layerMix: 0, dim: 1, ir: w.ir != null ? w.ir : v.ir, storms: w.only ? [s] : this._alone(s), time: this.time, round: w.round || 0, quality: 0.85 });
     }
     this._drawn = true;
     this._draw(dt); if (cut) { cut.ink(this.ctx, dt); if (!cut.goal && cut.mix <= 0) this.scene = null; } this._place();
+  }
+
+  /* A close-up belongs to one storm: neighbors that would show in its window fade out. */
+  _alone(s) {
+    const c = Math.cos(s.lat * RAD), life = (q) => { const d = Math.hypot(q.lat - s.lat, wrap(q.lon - s.lon) * c), t = Math.max(0, Math.min(1, (d - 9) / 5)); return t * t * (3 - 2 * t); };
+    return this.storms.map((q) => (q === s || (q.lat === s.lat && q.lon === s.lon) ? q : { ...q, life: q.life * life(q) }));
   }
 
   /* Now and then a tall cloud near the storm lights up from inside. Evening only, small and brief. */
@@ -284,16 +290,17 @@ export class Stage {
       const p = m.xy ? m.xy() || { x: -999, y: -999, z: 0 } : this.px(m.lat, m.lon, m.up), out = p.z < 0.12 || p.x < f.x - 4 || p.x > f.x + f.w + 4 || p.y < f.y - 4 || p.y > f.y + f.h + 4 || (!!m.name && !m.tag && this.cam.tilt > 0.35) || (this.w < 900 && !!m.name && !m.tag && (p.y - off < f.y - 12 || p.x - off < 9));
       m.el.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px)`;
       m.el.classList.toggle('off', out && !m.always);
-      if (!m.name) continue;
+      if (!m.name) continue; if (out || m.el.classList.contains('gone')) { m.at = m.box = null; continue; }   // nothing to dodge
       // Names sit right of the badge, or move left, below or above to avoid the edge or a neighbour.
       if (!m.w) m.w = m.name.offsetWidth + 6;
       const gap = m.tag ? 0 : off, h = m.tag ? 5 : badge / 2, x = p.x - gap, y = p.y - gap, w = m.w / 2; m.at = { x, y };
       const sides = [['', x + h + w, y], ['flip', x - h - w, y], ['below', x, y + h + 10], ['above', x, y - h - 10]];
-      const cost = ([side, cx, cy], k) => (cx - w < f.x + 2 || cx + w > f.x + f.w - 2 || cy < f.y + 8 || cy > f.y + f.h - 8 ? 9 : 0) + (k > 1 ? 0.6 : 0) - (side === m.side ? (m.tag ? 0.3 : 0.5) : 0)
-        + this.marks.filter((q) => q !== m && q.at && Math.abs(q.at.y - cy) < h + 9 && Math.abs(q.at.x - cx) < h + w).length * 2
-        + this.marks.filter((q, k) => q !== m && q.box && (!m.tag || (k < mi && !q.mute)) && Math.abs(q.box.y - cy) < (m.tag ? 23 : 18) && Math.abs(q.box.x - cx) < q.box.w + w).length;
+      const covers = ([, cx, cy]) => this.marks.filter((q) => q !== m && q.at && Math.abs(q.at.y - cy) < h + 9 && Math.abs(q.at.x - cx) < h + w).length;
+      const cost = (q, k) => { const [side, cx, cy] = q; return (cx - w < f.x + 2 || cx + w > f.x + f.w - 2 || cy < f.y + 8 || cy > f.y + f.h - 8 ? 9 : 0) + (k > 1 ? 0.6 : 0) - (side === m.side ? (m.tag ? 0.3 : 0.5) : 0)
+        + covers(q) * 2
+        + this.marks.filter((q, k) => q !== m && q.box && !q.mute && (!m.tag || k < mi) && Math.abs(q.box.y - cy) < (m.tag ? 23 : 18) && Math.abs(q.box.x - cx) < q.box.w + w).length; };
       let best = sides[0], low = 99; sides.forEach((q, k) => { const c = cost(q, k); if (c < low) { low = c; best = q; } });
-      m.box = { x: best[1], y: best[2], w }; if (m.tag && m.mute !== low > 0.65) { m.mute = low > 0.65; m.name.style.visibility = m.mute ? 'hidden' : ''; }   // a crowded map keeps the strongest names
+      m.box = { x: best[1], y: best[2], w }; const mute = m.tag ? low > 0.65 : covers(best) > 0; if (m.mute !== mute && (mute || m.mute !== undefined)) { m.mute = mute; m.name.style.visibility = m.mute ? 'hidden' : ''; }   // a crowded map keeps the strongest names, and no name lies under another storm's badge
       if (m.side !== best[0]) { for (const k of ['flip', 'below', 'above']) m.el.classList.toggle(k, k === best[0]); m.side = best[0]; }
     }
   }

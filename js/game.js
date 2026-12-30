@@ -14,6 +14,8 @@ import { portrait } from './ui/portrait.js';
 import { $, $$, el, esc, icon, STORM, CAT, catChip, catColor, favor, shearColor, airColor, heatColor, gradient, shearWord, airWord, compass, store, toast, cue, track, plural } from './ui/kit.js';
 
 const CALLS = ['<b>Storm</b><small>35–63</small>', '<b>1</b><small>64–82</small>', '<b>2</b><small>83–95</small>', '<b>3</b><small>96–112</small>', '<b>4</b><small>113–136</small>', '<b>5</b><small>137+</small>'];
+/* How a storm that is no longer there went, for its card. */
+const gone = (s) => `${{ merged: 'Absorbed', 'left-basin': 'Left the basin', 'left-map': 'Left the tropics' }[s.end] || 'Dissipated'} on day ${Math.max(1, Math.ceil((s.track.length - 1) / 24))}`;
 const CALL_SHORT = (c) => (c > 1 ? `Cat\u00a0${c - 1}` : c ? 'Storm' : 'Weak'), CALL_LONG = (c) => (c > 1 ? `Cat\u00a0${c - 1}` : c ? 'a tropical storm' : 'weaker still');
 const LAYERS = [['sat', 'Satellite'], ['ir', 'Infrared', 'IR'], ['shear', 'Shear'], ['air', 'Humidity'], ['ocean', 'Ocean']];
 const kts = (v) => `${kt5(v)}<small> kt</small>`;
@@ -120,7 +122,8 @@ export class Game {
   }
   stamp(d, names = MONTHS) { const s = $('#stamp'); if (s) s.innerHTML = `${d.getUTCDate()} ${names[d.getUTCMonth() + 1]}<span class="yr"> ${d.getUTCFullYear()}</span>`; }
   poses(hr, storms = this.R.storms.concat(this.R.extra || [])) {
-    return storms.map((s, k) => { const old = this.stage.storms[k]; return { ...stormAt(s, Array.isArray(hr) ? hr[k] || 0 : hr), clock: old && old.seed === s.look ? old.clock : s.look * 40 }; });
+    const veil = this.veil;                                 // storms stepping back while the winner is shown
+    return storms.map((s, k) => { const old = this.stage.storms[k], p = stormAt(s, Array.isArray(hr) ? hr[k] || 0 : hr); if (veil && veil.who.has(k)) p.life *= 1 - veil.k; return { ...p, clock: old && old.seed === s.look ? old.clock : s.look * 40 }; });
   }
   marks(storms = this.R.storms) {
     this.mk = storms.map((s, i) => { const e = el(`<button class="mk" style="--c:${STORM[s.i]}" aria-label="${esc(s.name)}"><span class="badge">${s.letter}</span><span class="nm">${esc(s.name)}</span></button>`); return { el: e, name: $('.nm', e), lat: s.track[0].lat, lon: s.track[0].lon, i }; });
@@ -200,7 +203,7 @@ export class Game {
       const P = stage.storms.slice(0, storms.length); let top = 0; P.forEach((p, i) => { if (p.peak > P[top].peak + 0.5) top = i; });
       P.forEach((p, i) => {
         const r = refs[i], m = this.mk[i]; m.lat = p.lat; m.lon = p.lon; m.el.classList.toggle('gone', p.life < 0.05); if (hr > 0 && i === this.pick) m.el.classList.add('on');
-        const v = p.life < 0.05 ? 0 : kt5(p.v); if (r.v !== v) { r.v = v; r.kt.textContent = v || '–'; r.ct.textContent = v ? strength(p.v, basin.term) : 'Gone'; r.bar.style.width = `${(Math.min(165, v) / 165) * 100}%`; r.bar.style.background = catColor(p.v); r.l.classList.toggle('gone', !v); }
+        const v = p.life < 0.05 ? 0 : kt5(p.v); if (r.v !== v) { r.v = v; r.kt.textContent = v || '–'; r.ct.textContent = v ? strength(p.v, basin.term) : gone(storms[i]); r.bar.style.width = `${(Math.min(165, v) / 165) * 100}%`; r.bar.style.background = catColor(p.v); r.l.classList.toggle('gone', !v); }
         r.pk.style.left = `${(Math.min(165, p.peak) / 165) * 100}%`; const tx = `Peak ${Math.max(v, kt5(p.peak))}`; if (r.tx !== tx) r.top.textContent = r.tx = tx;
       });
       if (!solo && top !== lead && hr > 18) { lead = top; lanes.forEach((l, i) => l.classList.toggle('lead', i === top)); }
@@ -236,13 +239,15 @@ export class Game {
       $('#panel .ttl').classList.add('on'); chips.forEach((c, i) => c.classList.add(peak[i] === v ? 'last' : 'fell'));
     };
     if (solo) name();
+    // A big neighbor would steal the picture: any that would stand near the winner fades out on the way down.
+    this.veil = { k: 0, who: new Set(R.storms.map((s, i) => i).filter((i) => { const q = stormAt(R.storms[i], w.peakHr), t = w.track[w.peakHr]; return R.storms[i] !== w && q.v > Math.max(40, 0.45 * v) && Math.hypot(q.lat - t.lat, (((q.lon - t.lon + 540) % 360) - 180) * Math.cos((t.lat * Math.PI) / 180)) < 17; })) };
     // Dive from the map to a window seat beside the storm, then circle it slowly.
     const top = w.track[w.peakHr], tall = stage.h > stage.w;
     stage.beside({ lon: top.lon, lat: top.lat, size: w.size }, 2300, { tilt: tall ? 0.98 : 1.13, turn: 0.09, fy: tall ? -0.14 : 0.04 });
     let hr = stage.view.day * 24, t = 0, gone = false, said = 35; const n = $('#panel .kt b'), word = $('#panel .ct span'), climb = solo ? 1500 : 2900, next = () => { if (gone) return; gone = true; removeEventListener('pointerdown', next); removeEventListener('keydown', next); stage.sizeBoost = null; if (!this.over) done(); };
     setTimeout(() => { if (!gone) { addEventListener('pointerdown', next); addEventListener('keydown', next); } }, 500);   // any tap or key moves on
     stage.onTick = (dt) => {
-      t += dt; hr += (w.peakHr - hr) * (1 - Math.exp(-dt / 260)); stage.view.day = hr / 24; stage.storms = this.poses(hr);
+      t += dt; this.veil.k = Math.min(1, t / 900); hr += (w.peakHr - hr) * (1 - Math.exp(-dt / 260)); stage.view.day = hr / 24; stage.storms = this.poses(hr);
       const k = Math.min(1, Math.max(0, (t - 600) / climb)); const now = kt5(35 + (v - 35) * (1 - (1 - k) ** (solo ? 3 : 1.7)));
       if (now !== said) { const c = catIndex(now); n.textContent = now; if (c !== catIndex(said)) { word.textContent = strength(now, R.basin.term); n.style.color = CAT[c]; word.animate([{ transform: 'scale(1.16)' }, { transform: 'none' }], { duration: 450, easing: 'cubic-bezier(.2, .8, .3, 1)' }); } said = now; }
       if (!named) {
@@ -289,11 +294,12 @@ export class Game {
     if (innerWidth >= 900) aim(storms);
     const H = $('.hero'), hk = $('.kt b', H), hc = $('.ct', H), hw = $('.who', H), hs = $('.src', H);
     stage.onTick = (dt) => {
+      if (this.veil && (this.veil.k -= dt / 900) <= 0) this.veil = null;
       hr += (this.hrTo - hr) * (1 - Math.exp(-dt / 180)); stage.view.day = hr / 24; stage.storms = this.poses(hr);
       stage.storms.forEach((p, i) => { this.mk[i].lat = p.lat; this.mk[i].lon = p.lon; this.mk[i].el.classList.toggle('gone', p.life < 0.05); });
       stage.tracks = storms.map((s, i) => ({ pts: s.track, color: STORM[i], width: i === this.sel ? 3.5 : 2, alpha: i === this.sel ? 1 : 0.55, ticks: i === this.sel })).sort((a, b) => a.width - b.width);
       const p = stage.storms[this.sel], s = storms[this.sel], key = `${this.sel}|${kt5(p.v)}|${p.life < 0.05}`;
-      if (key !== this._hk) { this._hk = key; hw.innerHTML = `<span class="badge" style="--c:${STORM[this.sel]}">${s.letter}</span><b>${esc(s.name)}</b>`; hk.textContent = p.life < 0.05 ? '–' : kt5(p.v); hc.textContent = p.life < 0.05 ? 'Gone' : strength(p.v, term); hs.textContent = p.life < 0.05 ? '' : `Clouds from ${cloudsOf(p, innerWidth < 900)}`; }
+      if (key !== this._hk) { this._hk = key; hw.innerHTML = `<span class="badge" style="--c:${STORM[this.sel]}">${s.letter}</span><b>${esc(s.name)}</b>`; hk.textContent = p.life < 0.05 ? '–' : kt5(p.v); hc.textContent = p.life < 0.05 ? gone(s) : strength(p.v, term); hs.textContent = p.life < 0.05 ? '' : `Clouds from ${cloudsOf(p, innerWidth < 900)}`; }
     };
     stage.onTick(0);
     $('.nx').onclick = () => { chart.destroy(); if (last) this.finish(); else { this.i++; this.round(); } };

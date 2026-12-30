@@ -34,6 +34,10 @@ export function facts(s) {
     ceiling: Math.max(...up.map((p) => (p.mpi > 0 ? p.v / p.mpi : 0))), topMpi: Math.max(...(water.length ? water : up).map((p) => p.mpi)),
     grewIn: Math.max(...T.slice(0, Math.max(1, pk - 5)).filter((p, h) => T[Math.min(pk, h + 6)].v > p.v + 1).map((p) => p.shear), 0), again: -1, againV: 0,
   };
+  // What made it: the two days in which it gained the most, and the day and a half before them.
+  const span = Math.min(48, pk); let from = 0, gain = 0; for (let h = 0; h + span <= pk; h++) if (T[h + span].v - T[h].v > gain) { gain = T[h + span].v - T[h].v; from = h; }
+  const run = T.slice(from, from + span + 1), lead = T.slice(Math.max(0, from - 36), from); f.runHr = from; f.runShear = avg(run, (p) => p.shear); f.leadShear = lead.length < 12 ? f.runShear : avg(lead, (p) => p.shear);
+  f.eased = gain >= 20 && f.leadShear >= 22 && f.leadShear - f.runShear >= 9;
   // What stopped it. Average the conditions before the peak and after it, then
   // swap them in one at a time and ask which one lowered the ceiling the most.
   const wet = after.filter((p) => p.lf < 0.5), late = typical(wet.length ? wet : after), al = avg(after, (p) => p.lf), early = pk < 12, was = early ? FAIR : typical(T.slice(Math.max(0, pk - 36), Math.max(1, pk - 5)));
@@ -74,24 +78,35 @@ function stopped(s, f) {
   }
 }
 
-/* The same in one line, for the top of the results. */
+/* What the winner had more of than anyone else, as phrases. Shear above HOSTILE is
+ * never praised, even when the others had it worse. */
+const HOSTILE = 25, least = (f, rest) => rest.every((r) => r.upShear > f.upShear + 0.7);
+function assets(f, rest, nums) {
+  const best = [], n = (x) => (nums ? ` (${x})` : '');
+  if (f.upShear < HOSTILE && least(f, rest)) best.push(`the least shear${n(`${Math.round(f.upShear)} kt`)}`);
+  if (rest.every((r) => r.upRh < f.upRh - 1)) best.push(`${f.upRh < 55 ? 'the least dry' : 'the moistest'} air${n(`${Math.round(f.upRh)}%`)}`);
+  if (rest.every((r) => r.upMpi < f.upMpi - 1.5)) best.push(`the highest ocean limit${n(`${kt5(f.topMpi)} kt`)}`);
+  return best;
+}
+const list = (a) => (a.length > 2 ? `${a[0]}, ${a[1]} and ${a[2]}` : a.join(' and '));
+const eased = (f) => `shear eased from ${Math.round(f.leadShear)} to ${Math.round(f.runShear)} kt on ${day(f.runHr + 1)}`;
+
+/* Why it won in one line, for the top of the results. */
 export function whyShort(w, all) {
-  const f = facts(w), rest = all.filter((s) => s !== w).map((s) => facts(s)), best = [];
-  if (rest.every((r) => r.upShear > f.upShear + 0.7)) best.push(`the least shear (${Math.round(f.upShear)} kt)`);
-  if (rest.every((r) => r.upRh < f.upRh - 1)) best.push(`${f.upRh < 55 ? 'the least dry' : 'the moistest'} air (${Math.round(f.upRh)}%)`);
-  if (rest.every((r) => r.upMpi < f.upMpi - 1.5)) best.push(`the highest ocean limit (${kt5(f.topMpi)} kt)`);
-  if (best.length) return `It had ${best.length > 2 ? `${best[0]}, ${best[1]} and ${best[2]}` : best.join(' and ')}.`;
+  const f = facts(w), rest = all.filter((s) => s !== w).map((s) => facts(s)), best = assets(f, rest, true);
+  if (f.eased) return `Its break came when ${eased(f)}.`;
+  if (f.upShear >= HOSTILE) return f.upRh >= 62 ? `Shear was hostile (${Math.round(f.upShear)} kt), but moist air (${Math.round(f.upRh)}%) kept its core going.` : least(f, rest) ? `Shear was hostile (${Math.round(f.upShear)} kt), but the others had it worse.` : best.length ? `It had ${list(best)}.` : `It pushed through ${Math.round(f.upShear)} kt of shear over water that could support ${kt5(f.topMpi)} kt.`;
+  if (best.length) return `It had ${list(best)}.`;
   return rest.every((r) => r.pk < f.pk - 5) ? `It kept growing the longest: ${(f.pk / 24).toFixed(1)} days.` : `It had the best mix: ${Math.round(f.upShear)} kt of shear, ${Math.round(f.upRh)}% humidity and an ocean limit of ${kt5(f.topMpi)} kt.`;
 }
 
 /* Why the winner won, against the rest of the field. */
 export function whyWinner(w, all) {
-  const f = facts(w), rest = all.filter((s) => s !== w).map((s) => facts(s)), best = [];
-  if (rest.every((r) => r.upShear > f.upShear + 0.7)) best.push('the least shear');
-  if (rest.every((r) => r.upRh < f.upRh - 1)) { const q = f.upRh < 55 ? 'least dry' : 'moistest'; best.push(best.length ? `the ${q}` : `the ${q} air`); }
-  if (rest.every((r) => r.upMpi < f.upMpi - 1.5)) best.push('the highest ocean limit');
-  const longest = rest.every((r) => r.pk < f.pk - 5), list = best.length > 2 ? `${best[0]}, ${best[1]} and ${best[2]}` : best.join(' and ');
-  return `On the way to its peak, ${w.name} averaged ${Math.round(f.upShear)} kt of shear and ${Math.round(f.upRh)}% humidity, over water that ${kt5(w.peakV) > kt5(f.topMpi) ? `supports about ${kt5(f.topMpi)} kt in a normal year. It went past that, as about 1 in 75 real storms does` : `could support up to ${kt5(f.topMpi)} kt`}. ${best.length ? `That was ${list} of the four.` : longest ? `None of those was the best on the map, but it had the longest run before anything stopped it: ${(f.pk / 24).toFixed(1)} days.` : 'None of those was the best on the map, but together they were the best combination.'}`;
+  const f = facts(w), rest = all.filter((s) => s !== w).map((s) => facts(s)), best = assets(f, rest, false), longest = rest.every((r) => r.pk < f.pk - 5);
+  const water = kt5(w.peakV) > kt5(f.topMpi) ? `supports about ${kt5(f.topMpi)} kt in a normal year. It went past that, as about 1 in 75 real storms does` : `could support up to ${kt5(f.topMpi)} kt`;
+  const why = best.length ? `It had ${list(best)} of the four.` : longest ? `None of those was the best on the map, but it had the longest run before anything stopped it: ${(f.pk / 24).toFixed(1)} days.` : f.eased || f.upShear >= HOSTILE ? '' : 'None of those was the best on the map, but together they were the best combination.';
+  const turn = f.eased ? `The turning point: ${eased(f)}, and it gained ${Math.round(w.track[Math.min(f.pk, f.runHr + 48)].v - w.track[f.runHr].v)} kt in the next two days.` : f.upShear >= HOSTILE ? `That much shear stops most storms. ${f.upRh >= 62 ? 'Moist air kept its core from drying out.' : least(f, rest) ? 'The others had even more.' : ''}`.trim() : '';
+  return [`On the way to its peak, ${w.name} averaged ${Math.round(f.upShear)} kt of shear and ${Math.round(f.upRh)}% humidity, over water that ${water}.`, turn, why].filter(Boolean).join(' ');
 }
 
 /* Things worth interrupting the race for, in time order. */
