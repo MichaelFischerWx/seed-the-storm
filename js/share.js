@@ -26,7 +26,8 @@ const ok = (q) => (BASINS[q.basin] && q.month >= 6 && q.month <= 12 && q.day >= 
 async function card(stage, storm, lines) {
   await document.fonts.ready;
   const c = document.createElement('canvas'); c.width = 1200; c.height = 630; const x = c.getContext('2d');
-  const s = storm || { v: 130, look: 0.4 }, sky = stage.globe.snapshot(1200, 630, { lon: -48, lat: 22, R: (630 / 11.5) * 57.3, x: 850, y: 315 }, { storms: [{ lat: 22, lon: -48, v: s.v, shear: 5, dir: 0.2, clock: 11, seed: s.look, size: s.size || 1 }], clouds: 0.8, time: 12, day: 0, ir: 0 }, 1);
+  const s = storm || { v: 130, look: 0.4 }, pose = { lat: 22, lon: -48, v: s.v, shear: 5, dir: 0.2, clock: 11, seed: s.look, cast: s.cast, size: s.size || 1 }; await stage.globe.ready([pose]).catch(() => {});
+  const sky = stage.globe.snapshot(1200, 630, { lon: -48, lat: 22, R: (630 / 11.5) * 57.3, x: 850, y: 315 }, { storms: [pose], clouds: 0.8, time: 12, day: 0, ir: 0 }, 1);
   x.drawImage(sky, 0, 0); const g = x.createLinearGradient(0, 0, 760, 0); g.addColorStop(0, 'rgba(5,15,25,.92)'); g.addColorStop(0.55, 'rgba(5,15,25,.72)'); g.addColorStop(1, 'rgba(5,15,25,0)'); x.fillStyle = g; x.fillRect(0, 0, 1200, 630);
   const put = (t, y, size, w, col, stretch = '110%') => { x.font = `${w} ${size}px Archivo, sans-serif`; x.fontStretch = 'normal'; if ('fontStretch' in x) x.fontStretch = stretch === '110%' ? 'semi-expanded' : 'normal'; x.fillStyle = col; x.fillText(t, 64, y); };
   put('Seed the Storm', 104, 34, 700, '#fff'); lines.forEach((l) => put(l.t, l.y, l.s, l.w || 700, l.c || '#fff'));
@@ -45,11 +46,11 @@ async function send(text, url, blob, file) {
 
 export async function shareStorm(stage, R, s) {
   track('share', { kind: 'storm', basin: R.basin.key }); const v = kt5(s.peakV), d = `${MONTHS[R.env.month]} ${R.env.year}`;
-  const blob = await card(stage, { v: s.peakV, look: s.look, size: Math.max(0.85, Math.min(1.15, s.size || 1)) }, [{ t: s.name === 'Your storm' ? 'I grew this' : s.name, y: 270, s: 84, w: 800 }, { t: strength(s.peakV, R.basin.term), y: 330, s: 40 }, { t: `${v} kt in the ${R.basin.name}`, y: 384, s: 32, w: 500, c: '#dbe7f0' }]);
+  const blob = await card(stage, { v: s.peakV, look: s.look, cast: s.cast, size: Math.max(0.85, Math.min(1.15, s.size || 1)) }, [{ t: s.name === 'Your storm' ? 'I grew this' : s.name, y: 270, s: 84, w: 800 }, { t: strength(s.peakV, R.basin.term), y: 330, s: 40 }, { t: `${v} kt in the ${R.basin.name}`, y: 384, s: 32, w: 500, c: '#dbe7f0' }]);
   send(`${s.name} peaked at ${v} kt (${strength(s.peakV, R.basin.term)}) in the weather of ${d}. Watch it grow:`, stormLink(R, s), blob, `storm-${v}kt.png`);
 }
 export async function shareGame(stage, D) {
   track('share', { kind: 'game', mode: D.mode }); const row = D.rows.map((r) => (r.hit ? '🎯' : r.near ? '🟡' : '🌀')).join('');
-  const blob = await card(stage, D.top && { v: D.top.s.peakV, look: D.top.s.look }, [{ t: `${D.score}`, y: 290, s: 150, w: 800 }, { t: D.title, y: 356, s: 42 }, { t: `${D.rows.filter((r) => r.hit).length} of ${D.rows.length} strongest storms called`, y: 408, s: 30, w: 500, c: '#dbe7f0' }]);
+  const blob = await card(stage, D.top && { v: D.top.s.peakV, look: D.top.s.look, cast: D.top.s.cast }, [{ t: `${D.score}`, y: 290, s: 150, w: 800 }, { t: D.title, y: 356, s: 42 }, { t: `${D.rows.filter((r) => r.hit).length} of ${D.rows.length} strongest storms called`, y: 408, s: 30, w: 500, c: '#dbe7f0' }]);
   send(`Seed the Storm ${D.mode === 'daily' ? `daily ${D.date}` : D.label}\n${row}  ${D.score} points, ${D.title}`, page(), blob, `seed-the-storm-${D.score}.png`);
 }

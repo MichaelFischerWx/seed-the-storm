@@ -115,6 +115,12 @@ export class Stage {
 
   // ---- layers & data -------------------------------------------------------
   setEnv(env) { this.env = env; this.globe.setEnv(packEnv(env, RACE_DAYS + 2)); this.globe.setMpi(packMpi(env)); this.parts = []; }
+  /* Fetch the cloud pictures these storms will need: the opening ones first (the
+   * promise waits for those, briefly), then the rest of their lives. */
+  dress(storms) {
+    const at = (h) => storms.map((s) => stormAt(s, h)), g = this.globe, rest = () => g.ready([...Array(16)].flatMap((_, k) => at(k * 24 + 12)));
+    return Promise.race([g.ready(at(0)).then(() => { rest(); }), new Promise((r) => setTimeout(r, 5000))]);
+  }
   /* mode: 'sat' | 'ir' | 'shear' | 'air' | 'ocean' */
   setMode(mode) { this.mode = mode; this.goal.ir = mode === 'ir' ? 1 : 0; const L = { shear: 1, ocean: 2, air: 3 }[mode] || 0; if (L) { if (this.goal.layer === 0 || this.view.layerMix < 0.02) this.view.layer = L; } this.goal.layer = L; }
 
@@ -131,7 +137,7 @@ export class Stage {
     for (const s of this.storms) s.clock = (s.clock == null ? (s.seed || 0) * 20 : s.clock) + spinRate(s.v) * (dt / 1000) * (reducedMotion() ? 0.25 : 1);
 
     // Real storms are small on a basin map; enlarge them until they read.
-    const boost = this.sizeBoost != null ? this.sizeBoost : Math.max(1, Math.min(2.1, 15 / this.degPx));
+    const boost = this.sizeBoost != null ? this.sizeBoost : Math.max(1, Math.min(1.6, 11 / this.degPx));
     const t0 = performance.now();
     const main = this.storms.map((s) => ({ ...s, size: Math.min(2.5, (s.size || 1) * boost) }));
     this.globe.render({ x: 0, y: 0, w: this.w, h: this.h }, this.cam, { ...v, storms: main, time: this.time });
@@ -213,20 +219,21 @@ export class Stage {
 
   /* marks: [{ el, lat, lon, dx, dy }] — DOM pinned to the globe. */
   _place() {
-    const f = this.frame, put = [];
+    const f = this.frame, put = [], badge = this.w < 900 ? 24 : 28, h = badge / 2;
+    // Badges stand clear of the cloud they name: further out as the storm fills more of the screen.
+    const off = Math.max(badge * 0.72, Math.min(this.w < 900 ? 34 : 62, this.degPx * 2.1)); this.marksEl.style.setProperty('--d', `${off.toFixed(1)}px`);
     for (const m of this.marks) {
       const p = this.px(m.lat, m.lon), out = p.z < 0.12 || p.x < f.x - 4 || p.x > f.x + f.w + 4 || p.y < f.y - 4 || p.y > f.y + f.h + 4;
       m.el.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px)`;
       m.el.classList.toggle('off', out && !m.always);
       if (!m.name) continue;
-      m.el.classList.toggle('bl', p.x + 235 > f.x + f.w);
       // Names sit right of the badge, and swap sides to avoid the edge or a neighbour.
-      if (!m.w) m.w = m.name.offsetWidth + 8;
-      const L = [p.x - m.w - 34, p.x - 32], R = [p.x - 6, p.x + m.w - 6], y = p.y - 24;
+      if (!m.w) m.w = m.name.offsetWidth + 6;
+      const x = p.x - off, y = p.y - off, L = [x - h - m.w, x - h], R = [x + h, x + h + m.w];
       const hit = ([a, b]) => (a < f.x + 2 || b > f.x + f.w - 2 ? 9 : 0)
-        + this.marks.filter((q) => q !== m && q.at && Math.abs(q.at.y - p.y) < 26 && q.at.x - 34 < b && q.at.x - 6 > a).length
+        + this.marks.filter((q) => q !== m && q.at && Math.abs(q.at.y - y) < badge && q.at.x - h < b && q.at.x + h > a).length * 2
         + put.filter((q) => Math.abs(q.y - y) < 20 && q.a < b && q.b > a).length;
-      m.at = p; m.flip = hit(L) < hit(R);
+      m.at = { x, y }; const l = hit(L), r = hit(R); m.flip = m.flip ? l <= r : l < r;
       const s = m.flip ? L : R; put.push({ a: s[0], b: s[1], y }); m.el.classList.toggle('flip', !!m.flip);
     }
   }
@@ -239,14 +246,17 @@ export function stormAt(s, hr) {
   if (!s._pk) {
     let m = 0, eye = 0, last = -1; s._pk = T.map((p) => (m = Math.max(m, p.v)));
     // A finished eyewall replacement leaves a wide eye that tightens over a few days.
+    // Which way the cloud shield leans: the shear, smoothed over about a day so it swings rather than flips.
+    let x = 0, y = 0; const V = T.map((p) => { const k = 0.05; x += (Math.cos(p.dir) * p.shear + 2 - x) * k; y += (Math.sin(p.dir) * p.shear + 1.5 - y) * k; return [x, y]; }); x = V[V.length - 1][0]; y = V[V.length - 1][1];
+    s._lean = V.map(() => 0); for (let q = V.length - 1; q >= 0; q--) { x += (V[q][0] - x) * 0.05; y += (V[q][1] - y) * 0.05; s._lean[q] = Math.atan2(y, x); }
     s._eye = T.map((p) => { if (p.erc >= 0) { last = p.erc; return 1 + eye; } if (last > 0.9) eye = 0.65; last = -1; eye *= 0.975; return 1 + eye; });
   }
-  const v = lerp(a.v, b.v, w), pk = s._pk[i], lf = lerp(a.lf, b.lf, w), turn = Math.atan2(Math.sin(b.dir - a.dir), Math.cos(b.dir - a.dir));
+  const v = lerp(a.v, b.v, w), pk = s._pk[i], lf = lerp(a.lf, b.lf, w), swing = (p, q) => Math.atan2(Math.sin(q - p), Math.cos(q - p)), turn = swing(a.dir, b.dir), l0 = s._lean[i], l1 = s._lean[Math.min(last, i + 1)];
   const lat = lerp(a.lat, b.lat, w), girth = (s.size || 1) * Math.max(0.85, Math.min(1.3, 0.82 + 0.0012 * h + 0.011 * (lat - 12)));
   const spent = s.end === 'merged' || s.end === 'dissipated' || s.end === 'left-basin' || s.end === 'left-map';
   return {
     lat, size: girth, ring: a.erc >= 0 ? (b.erc >= 0 ? lerp(a.erc, b.erc, w) : a.erc) : -1, eye: s._eye[i], lon: a.lon + wrap(b.lon - a.lon) * w, v, peak: pk, shear: lerp(a.shear, b.shear, w), mpi: lerp(a.mpi, b.mpi, w), m: lerp(a.m, b.m, w), lf,
-    decay: Math.max(lf * 0.9, smooth(0.35, 0.85, (pk - v) / pk) * 0.75), dir: a.dir + turn * w, seed: s.look, done: spent && hr >= last,
+    decay: Math.max(lf * 0.9, smooth(0.35, 0.85, (pk - v) / pk) * 0.75), dir: a.dir + turn * w, lean: l0 + swing(l0, l1) * w, seed: s.look, cast: s.cast, done: spent && hr >= last,
     life: spent ? 1 - smooth(0, 14, hr - last) : 1,
   };
 }

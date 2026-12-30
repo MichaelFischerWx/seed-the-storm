@@ -64,15 +64,21 @@ export function earned(storms, F, env) {
 }
 
 const art = new Map();
-function picture(stage, n) {
+async function picture(stage, n) {
   if (!art.has(n.id)) {
-    const lat = n.look.lat || 21, lon = -48;
-    art.set(n.id, stage.globe.snapshot(320, 180, { lon, lat, R: 180 / 9.6 * 57.3, x: 160, y: 90 }, { storms: [{ lat, lon, dir: 0.2, clock: 9 + n.id.length * 2.3, seed: (n.id.charCodeAt(0) % 10) / 10, ...n.look }], clouds: 0.8, time: 12, day: 0 }, 1.5).toDataURL('image/jpeg', 0.82));
+    const lat = n.look.lat || 21, lon = -48, pose = { lat, lon, dir: 0.2, clock: 9 + n.id.length * 2.3, seed: (n.id.charCodeAt(0) % 10) / 10, cast: NOTES.indexOf(n) * 3, ...n.look }; await stage.globe.ready([pose]);
+    art.set(n.id, stage.globe.snapshot(320, 180, { lon, lat, R: 180 / 9.6 * 57.3, x: 160, y: 90 }, { storms: [pose], clouds: 0.8, time: 12, day: 0 }, 1.5).toDataURL('image/jpeg', 0.82));
   }
   return art.get(n.id);
 }
-export function noteCard(stage, n, fresh) { return `<article class="note ${fresh ? 'fresh' : ''}"><img src="${picture(stage, n)}" alt="" width="320" height="180"><div><h3>${esc(n.t)}</h3><p>${esc(n.b)}</p></div></article>`; }
+/* Pictures need their cloud plates and a moment of GPU time, so they arrive one by one after the cards. */
+let line = Promise.resolve();
+const frame = (stage, n) => {
+  line = line.then(() => picture(stage, n)).then((u) => { document.querySelectorAll(`img[data-art="${n.id}"]`).forEach((e) => { e.src = u; e.classList.add('in'); }); return new Promise((r) => setTimeout(r, 30)); }).catch(() => {});
+  return `<img data-art="${n.id}" alt="" width="320" height="180">`;
+};
+export function noteCard(stage, n, fresh) { return `<article class="note ${fresh ? 'fresh' : ''}">${frame(stage, n)}<div><h3>${esc(n.t)}</h3><p>${esc(n.b)}</p></div></article>`; }
 export function openNotes(stage) {
   const h = have();
-  modal(`<h2>Field notes</h2><p class="sub">You have ${h.size} of ${NOTES.length}. Watch for these in a round, up to two at a time.</p><div class="notes">${NOTES.map((n) => (h.has(n.id) ? noteCard(stage, n) : `<article class="note locked"><div class="ph">${icon('lock')}</div><div><h3>${esc(n.t)}</h3><p>${esc(n.how)} to unlock.</p></div></article>`)).join('')}</div>`, 'wide');
+  modal(`<h2>Field notes</h2><p class="sub">You have ${h.size} of ${NOTES.length}. Watch for these in a round, up to two at a time.</p><div class="notes">${NOTES.map((n) => (h.has(n.id) ? noteCard(stage, n) : `<article class="note locked"><div class="ph">${frame(stage, n)}${icon('lock')}</div><div><h3>${esc(n.t)}</h3><p>${esc(n.how)} to unlock.</p></div></article>`)).join('')}</div>`, 'wide');
 }

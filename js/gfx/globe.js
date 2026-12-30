@@ -4,11 +4,13 @@
  * of small "floater" windows, each just a different camera into the same sky.
  * All rectangles are in CSS pixels, origin top-left.
  */
-import { VERT, NOISE, CLOUD, SHADE, MAX_STORMS } from './shaders.js';
-import { stormLook } from './look.js';
+import { VERT, NOISE, PACK, CLOUD, SHADE, MAX_STORMS } from './shaders.js';
+import { stormLook, platesFor } from './look.js';
+import { PLATES } from './plates.js';
 
 const RAD = Math.PI / 180;
 export const NOISE_SIZE = 512;
+const PLATE = 512, SKY = [4096, 1600];
 
 /* Orthographic camera basis at (lon, lat): east, north, out. */
 export function basis(lon, lat) {
@@ -48,7 +50,7 @@ export class Globe {
     this.dpr = 1; this.quality = 1; this.time = 0;
     this._build();
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
-    canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this._build(); if (this._base) this.load(this._base); if (this._env) this.setEnv(this._env); if (this._mpi) this.setMpi(this._mpi); });
+    canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this._build(); if (this._base) { const had = [...this._want]; this.load(this._base); this.need(had); } if (this._env) this.setEnv(this._env); if (this._mpi) this.setMpi(this._mpi); });
   }
 
   _program(fs) {
@@ -81,8 +83,8 @@ export class Globe {
     const gl = this.gl;
     this.half = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')); this.tCloud = null;
     // Kick off all compiles before querying any, so drivers can parallelise.
-    const raw = [NOISE, CLOUD, SHADE].map((s) => this._program(s));
-    [this.pNoise, this.pCloud, this.pShade] = raw.map((p) => this._finish(p));
+    const raw = [NOISE, PACK, CLOUD, SHADE].map((s) => this._program(s));
+    [this.pNoise, this.pPack, this.pCloud, this.pShade] = raw.map((p) => this._finish(p));
     const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
@@ -104,6 +106,10 @@ export class Globe {
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 128, 0]));
     this.tAir = this._tex(gl.TEXTURE_3D, gl.LINEAR, gl.LINEAR, gl.REPEAT, gl.CLAMP_TO_EDGE);
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([134, 128, 150, 0]));
+    // Real cloud: one texture layer per storm plate, filled as plates arrive, and the wide sky.
+    this.tPlates = this._tex(gl.TEXTURE_2D_ARRAY, gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR, gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 10, gl.RG8, PLATE, PLATE, PLATES.length);
+    this.tSky = one(px(0, 0, 0)); this.tDetail = one(px(128, 0, 0)); this._want = new Set(); this.have = new Set();
     this.envDays = 0; this.fbo = null; this.fw = this.fh = 0;
   }
 
@@ -120,21 +126,57 @@ export class Globe {
     this.fw = w; this.fh = h;
   }
 
+  async _img(f, ...crop) {
+    const r = await fetch(this._base + f); if (!r.ok) throw new Error(f); const b = await r.blob(), o = { colorSpaceConversion: 'none', premultiplyAlpha: 'none' };
+    return crop.length ? Promise.all(crop.map((c) => createImageBitmap(b, ...c, o))) : createImageBitmap(b, o);
+  }
+  _grey(im) {
+    const gl = this.gl, t = this._tex(gl.TEXTURE_2D, gl.LINEAR, gl.LINEAR, gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, im); im.close && im.close(); return t;
+  }
+  /* Two grey pictures (visible, infrared) into the G and R of one texture (or layer). */
+  _pack(v, t, tex, layer, w, h) {
+    const gl = this.gl, a = this._grey(v), b = this._grey(t), fb = gl.createFramebuffer(), { p, u } = this.pPack;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST);
+    if (layer == null) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0); else gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, tex, 0, layer);
+    gl.viewport(0, 0, w, h); gl.useProgram(p); gl.uniform2f(u.uPx, 1 / w, 1 / h);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, a); gl.uniform1i(u.uV, 0); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, b); gl.uniform1i(u.uT, 1);
+    gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); gl.deleteTexture(a); gl.deleteTexture(b); gl.activeTexture(gl.TEXTURE0);
+  }
+
   load(base) {
     this._base = base;
     const gl = this.gl;
-    const img = async (f) => { const r = await fetch(base + f); if (!r.ok) throw new Error(f); return createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); };
-    const up = (name, fmt, f, mip) => img(f).then((im) => {
+    const up = (name, fmt, f, mip) => this._img(f).then((im) => {
       const max = gl.getParameter(gl.MAX_TEXTURE_SIZE);
       if (im.width > max) return;                                  // keep the 1x1 stand-in rather than fail
-      const t = this._tex(gl.TEXTURE_2D, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR, gl.LINEAR, gl.REPEAT, gl.CLAMP_TO_EDGE);
+      const t = this._tex(gl.TEXTURE_2D, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR, gl.LINEAR, gl.REPEAT, name === 'tDetail' ? gl.REPEAT : gl.CLAMP_TO_EDGE);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       gl.texImage2D(gl.TEXTURE_2D, 0, fmt === 'r' ? gl.R8 : gl.RGB8, fmt === 'r' ? gl.RED : gl.RGB, gl.UNSIGNED_BYTE, im);
       if (mip) gl.generateMipmap(gl.TEXTURE_2D);
       this[name] = t; im.close && im.close();
     });
-    return Promise.all([up('tDay', 'rgb', 'day.webp', true), up('tCoast', 'r', 'coast.png', true), up('tNight', 'r', 'night.webp', true)]);
+    const sky = Promise.all([this._img('clouds/sky_v.webp'), this._img('clouds/sky_t.webp')]).then(([v, t]) => {
+      const [w, h] = SKY, k = this._tex(gl.TEXTURE_2D, gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR, gl.REPEAT, gl.CLAMP_TO_EDGE); gl.texStorage2D(gl.TEXTURE_2D, 12, gl.RG8, w, h);
+      this._pack(v, t, k, null, w, h); gl.bindTexture(gl.TEXTURE_2D, k); gl.generateMipmap(gl.TEXTURE_2D); this.tSky = k;
+    });
+    return Promise.all([up('tDay', 'rgb', 'earth/day.webp', true), up('tCoast', 'r', 'earth/coast.png', true), up('tNight', 'r', 'earth/night.webp', true), up('tDetail', 'r', 'clouds/detail.webp', true), sky]);
   }
+
+  /* Fetch storm plates (indices into PLATES). Resolves when they are all on the GPU. */
+  need(list) {
+    const gl = this.gl, todo = [...list].filter((i) => !this._want.has(i)); this._plate = this._plate || new Map();
+    for (const i of todo) {
+      this._want.add(i); const want = this._want;
+      this._plate.set(i, this._img(`clouds/${String(PLATES[i].id).padStart(3, '0')}.webp`, [0, 0, 512, 512], [0, 512, 256, 256]).then(([v, t]) => {
+        if (want !== this._want) return;                           // the context was lost and rebuilt meanwhile
+        this._pack(v, t, this.tPlates, i, PLATE, PLATE); this.have.add(i); this._mips = true;
+      }).catch(() => { setTimeout(() => want.delete(i), 6000); }));   // try again later
+    }
+    return Promise.all([...list].map((i) => this._plate.get(i)));
+  }
+  /* The plates these storm states will use. Await it before a one-off snapshot. */
+  ready(states) { return this.need(new Set(states.flatMap((s) => platesFor(s).map((p) => p[0])))); }
 
   /* env: { nx, ny, days, data: RGBA bytes, air: { nx, ny, data } } built by sim/env.js */
   setEnv(env) {
@@ -170,22 +212,28 @@ export class Globe {
     const day = this.envDays ? (Math.min(this.envDays - 1, Math.max(0, o.day || 0)) + 0.5) / this.envDays : 0.5;
     const time = o.time == null ? this.time : o.time;
 
+    if (this._mips) { this._mips = false; gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tPlates); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); }
+
     // --- clouds into the half-float field
     let { p, u } = this.pCloud; gl.useProgram(p); gl.disable(gl.BLEND);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo); gl.viewport(0, 0, cw, ch);
     gl.uniform4f(u.uView, vx * q, vy * q, R * q, d * q); gl.uniformMatrix3fv(u.uRot, false, M); gl.uniform2f(u.uOrg, 0, 0);
-    bind(0, gl.TEXTURE_2D, this.tNoise, u.uNoise); bind(1, gl.TEXTURE_3D, this.tEnv, u.uEnv); bind(2, gl.TEXTURE_2D, this.tCoast, u.uCoast); bind(7, gl.TEXTURE_3D, this.tAir, u.uAir);
+    bind(0, gl.TEXTURE_2D, this.tNoise, u.uNoise); bind(1, gl.TEXTURE_3D, this.tEnv, u.uEnv); bind(2, gl.TEXTURE_2D, this.tCoast, u.uCoast); bind(7, gl.TEXTURE_3D, this.tAir, u.uAir); bind(3, gl.TEXTURE_2D, this.tSky, u.uSky); bind(4, gl.TEXTURE_2D_ARRAY, this.tPlates, u.uPlates); bind(5, gl.TEXTURE_2D, this.tDetail, u.uDetail);
     gl.uniform4f(u.uEnvT, day, this.envDays ? 1 : 0, 0, 0); gl.uniform1f(u.uTime, time); gl.uniform1f(u.uClouds, (o.clouds == null ? 1 : o.clouds) * (1 - 0.92 * (o.layer ? o.layerMix || 0 : 0)));
     const ss = (o.storms || []).filter((s) => { const P = basis(s.lon, s.lat); s._b = P; return (s.life == null || s.life > 0.004) && dot(P.o, B.o) > -0.2; }).slice(0, MAX_STORMS);
     gl.uniform1i(u.uCount, ss.length);
     if (ss.length) {
-      const f = { C: [], E: [], N: [], A: [], B: [], K: [], D: [], R: [] };
+      const f = { C: [], E: [], N: [], A: [], K: [], D: [], R: [], Pi: [], Pw: [], Pa: [], Ps: [], Pe: [] }, ask = [];
       for (const s of ss) {
         const L = stormLook(s); f.C.push(...s._b.o); f.E.push(...s._b.e); f.N.push(...s._b.n);
-        f.A.push(...L.A); f.B.push(...L.B); f.D.push(...L.D); f.R.push(...L.R); f.K.push(s.clock || 0, (s.clock || 0) * 0.16, s.size || 1, s.seed || 0);
+        const use = L.P.filter((p) => { if (this.have.has(p.i)) return true; ask.push(p.i); return false; }), sum = use.reduce((a, p) => a + p.w, 0) || 1;
+        if (!use.length) L.A[3] = 0;                               // nothing to show yet: leave the open sky
+        f.A.push(...L.A); f.K.push(...L.K); f.D.push(...L.D); f.R.push(...L.R);
+        for (let k = 0; k < 4; k++) { const p = use[k] || { i: 0, w: 0, turn: 0, scale: 1, eye: 0 }; f.Pi.push(p.i); f.Pw.push(p.w / sum); f.Pa.push(p.turn); f.Ps.push(p.scale); f.Pe.push(p.eye); }
       }
-      gl.uniform3fv(u.uC, f.C); gl.uniform3fv(u.uE, f.E); gl.uniform3fv(u.uN, f.N);
-      gl.uniform4fv(u.uA, f.A); gl.uniform4fv(u.uB, f.B); gl.uniform4fv(u.uK, f.K); gl.uniform4fv(u.uD, f.D); gl.uniform4fv(u.uR, f.R);
+      if (ask.length) this.need(ask);
+      for (const k of ['C', 'E', 'N']) gl.uniform3fv(u['u' + k], f[k]);
+      for (const k of ['A', 'K', 'D', 'R', 'Pi', 'Pw', 'Pa', 'Ps', 'Pe']) gl.uniform4fv(u['u' + k], f[k]);
     }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 

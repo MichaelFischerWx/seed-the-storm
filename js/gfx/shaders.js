@@ -1,15 +1,19 @@
-/* shaders.js — GLSL for the synthetic satellite.
+/* shaders.js — GLSL for the satellite view.
  *
- * Three programs:
  *   NOISE   bakes one tileable RGBA noise tile at start-up
- *             R soft fBm · G convective "cauliflower" · B wispy ridges · A fine fBm
- *   CLOUD   writes cloud-top height + opacity + low cloud for every pixel
+ *   PACK    combines a visible and an infrared picture into one two-channel texture
+ *   CLOUD   writes cloud-top height + brightness for every pixel
  *   SHADE   lights that field over the Earth (true colour) or converts it to
- *             brightness temperature (infrared), then adds the data layers
+ *           brightness temperature (infrared), then adds the data layers
  *
- * Splitting CLOUD from SHADE is what makes the clouds read as solid: the shade
- * pass can difference neighbouring heights for relief and march toward the sun
- * for cast shadows without re-evaluating any noise.
+ * The cloud itself is real: "plates" cut from NOAA GOES scenes of storms at each
+ * stage of life, and an ocean-wide sky from storm-free days (see
+ * migrate/build_clouds.py). The simulation decides which plates are showing, how
+ * they are blended, which way they lean, how wide the eye is, how fast they turn
+ * and when they fall apart. The humidity and wind data arrange the sky.
+ *
+ * Splitting CLOUD from SHADE lets the shade pass difference neighbouring heights
+ * for relief and march toward the sun for cast shadows with single fetches.
  */
 
 export const MAX_STORMS = 6;
@@ -64,182 +68,129 @@ vec3 toSphere(vec2 frag, out float r2){
 vec2 lonlat(vec3 P){ return vec2(atan(P.y, P.x), asin(clamp(P.z, -1., 1.))) * DEG; }
 `;
 
+export const PACK = `#version 300 es
+precision highp float; out vec4 o; uniform sampler2D uV, uT; uniform vec2 uPx;
+void main(){ vec2 u = gl_FragCoord.xy * uPx; o = vec4(textureLod(uT, u, 0.).r, textureLod(uV, u, 0.).r, 0., 1.); }`;
+
+/* A plate is stored in storm-centred polar-stretched space: distance r (degrees)
+ * lands at (r / 8) ^ 0.6 of the half-width, so the core keeps the most pixels. */
 export const CLOUD = `#version 300 es
-precision highp float; precision highp sampler3D;
-layout(location=0) out vec4 o;      // height 0..1 (≈17 km), opacity, low-cloud opacity, fine texture
+precision highp float; precision highp sampler3D; precision highp sampler2DArray;
+layout(location=0) out vec4 o;      // cloud-top height 0..1 (about 17 km), sqrt of cloud albedo, storm share, texture
 ${VIEW}
-uniform sampler2D uNoise;
+uniform sampler2D uNoise, uCoast, uSky, uDetail;   // uDetail: 4.57 degrees of 1 km cumulus, mean removed
+uniform sampler2DArray uPlates;     // R height, G sqrt albedo
 uniform sampler3D uEnv, uAir;       // steering u, v, vorticity ; shear u, v, humidity (x lon, y lat, z day)
 uniform vec4 uEnvT;                 // z coord, has-env, unused, unused
-uniform sampler2D uCoast;
-uniform float uTime, uClouds, uDetail;
+uniform float uTime, uClouds;
 uniform int uCount;
 uniform vec3 uC[${MAX_STORMS}], uE[${MAX_STORMS}], uN[${MAX_STORMS}];
-uniform vec4 uA[${MAX_STORMS}];     // V01, organisation, eye radius (deg), eye clarity
-uniform vec4 uB[${MAX_STORMS}];     // shear displacement xy (deg), shear amount, life
-uniform vec4 uK[${MAX_STORMS}];     // rotation clock, band spin, size, seed
-uniform vec4 uD[${MAX_STORMS}];     // CDO radius (deg), band strength, decay, extratropical
+uniform vec4 uA[${MAX_STORMS}];     // V01, eye clarity, eye radius (deg), life
+uniform vec4 uK[${MAX_STORMS}];     // rotation clock, reach (deg), size, seed
+uniform vec4 uD[${MAX_STORMS}];     // decay, extra warmth, unused, unused
 uniform vec4 uR[${MAX_STORMS}];     // second eyewall: strength, radius (deg), how much of the first is left
+uniform vec4 uPi[${MAX_STORMS}], uPw[${MAX_STORMS}], uPa[${MAX_STORMS}], uPs[${MAX_STORMS}], uPe[${MAX_STORMS}];  // four plates: layer, weight, turn, scale, eye radius
 
 float px;                           // degrees per pixel at this fragment
 vec4 nz(vec2 p, float f){ return textureLod(uNoise, p*f, clamp(log2(f*px*512.) + .35, 0., 9.)); }
 mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
 vec2 h2(float n){ return fract(sin(vec2(n*12.9898, n*78.233)) * 43758.5453); }
 
-/* ---- one tropical cyclone, in storm-centred degrees ---------------------- */
-vec4 cyclone(vec2 p0, int i, out float inf){
-  vec4 A = uA[i], B = uB[i], K = uK[i], D = uD[i];
-  float V = A.x, org = A.y, size = K.z, seed = K.w, decay = D.z, et = D.w;
-  px /= size;
-  vec2 pl = p0 / size;                              // low-level centre
-  float rl = length(pl);
-  // Shear leans the cloud tops downshear while the surface centre lags behind.
-  vec2 pu = pl - B.xy * smoothstep(.1, 1.4, rl + .75);
-  pu.y *= 1. + et*.35; pu.x *= 1. - et*.18;
-  float ru = length(pu);
-  float ang = atan(pl.y, pl.x), anu = atan(pu.y, pu.x);
-
-  // --- flow-map: noise is born round, then wound up by differential rotation
-  vec4 a1 = vec4(0.), a2 = a1, a3 = a1; float ww = 0.;
-  float w = mix(.30, 1., org) / (1. + pow(rl/.95, 1.45));
-  const float T = 5.2;
-  for (int k = 0; k < 2; k++){
-    float c = K.x/T + float(k)*.5, f = fract(c), id = floor(c) + float(k)*17. + seed*7.;
-    float wt = 1. - abs(2.*f - 1.); wt = wt*wt*(3.-2.*wt); ww += wt*wt;
-    vec2 q = rot(-w*(f*T + .35)) * pl * (1.04 - .09*f) ;
-    a1 += wt*(nz(q + h2(id)*9., .085) - .5);
-    a2 += wt*(nz(q + h2(id+3.)*9., .27) - .5);
-    a3 += wt*(nz(q + h2(id+5.)*9., .95) - .5);
-  }
-  float iw = 1./sqrt(ww); a1 = a1*iw + .5; a2 = a2*iw + .5; a3 = a3*iw + .5;
-  float conv = clamp(.52*a2.g + .20*a3.g + .36*a1.g - .04, 0., 1.);
-
-  // Convection favours the downshear-left quadrant once shear is felt.
-  vec2 sd = B.xy + vec2(1e-4, 0.); sd = normalize(sd); vec2 dsl = normalize(sd + vec2(-sd.y, sd.x)*.75);
-  float az = dot(pl/(rl + 1e-3), dsl);
-  float asy = mix(1., smoothstep(-.75, .55, az + (a1.r-.5)*.9), clamp(B.z*(1.25 - .55*V), 0., 1.) * smoothstep(0., .5, rl));
-
-  // --- central dense overcast
-  float rc = D.x;
-  float ragged = mix(1.15, .20, org) + B.z*.45 + decay*.7;
-  float e = ru/rc + ((a1.r-.5)*1.5 + (a2.r-.5)*.8) * ragged;
-  float cdo = 1. - smoothstep(.62, 1.12, e);
-  float clump = smoothstep(.50, .70, a1.g*.50 + a1.r*.50 + .16*V);           // young storms are separate clusters
-  cdo *= mix(clump, 1., smoothstep(.25, .8, org)) * mix(1., asy, .85);
-  cdo *= 1. - decay * smoothstep(.25, .65, a1.r + a2.g*.35);                 // decays into tatters
-  float top = mix(.79, .935, smoothstep(.12, .92, V)) - .17*smoothstep(.30, 1.05, ru/rc);
-  top += (conv-.45) * mix(.30, .11, org);
-
-  // --- eye and eyewall
-  float re = A.z, sym = smoothstep(.45, .85, V);
-  float er = rl + (a2.r-.5)*re*mix(.9, .28, sym) + (a3.r-.5)*re*.18;
-  float hole = 1. - smoothstep(re*.70, re*1.22, er);
-  float wall = exp(-pow((rl - re*1.75)/(re*.85), 2.)) * smoothstep(.35, .7, V);
-  vec4 Q = uR[i];
-  top += wall*.065*mix(1., asy, .6)*mix(1., Q.z, Q.x);
-  // Eyewall replacement: a second ring closes in, with a clearer moat inside it.
-  if (Q.x > .002){
-    float rq = rl*(1. + .07*sin(ang*2. - K.x*.5 + seed*9.)) + (a2.r-.5)*.34 + (a3.r-.5)*.10, w1 = re*1.75;
-    float patchy = mix(1., smoothstep(-.9, .5, sin(ang + K.x*.35 + seed*20.) + (a1.g-.5)*2.4), .6);   // rarely a full circle
-    float ring = exp(-pow((rq - Q.y)/.20, 2.));
-    float gap = smoothstep(w1*1.15, w1*1.15 + .18, rq) * (1. - smoothstep(Q.y - .36, Q.y - .16, rq));
-    top += Q.x*(ring*.055 - gap*patchy*(.10 + .16*(1.-conv))); cdo *= 1. - Q.x*gap*patchy*(.35 + .5*(1.-conv));
-  }
-  float moat = exp(-pow((rl - rc*.92)/(rc*.16), 2.)) * smoothstep(.55, .9, V) * .30;
-  cdo *= 1. - moat*(1.-conv)*1.2;
-
-  // --- spiral rainbands (log spiral: inward as you turn counter-clockwise)
-  float L = log(rl + .16);
-  float ph = ang + 3.7*L - K.y + seed*6.;
-  float wob = (a1.r-.5)*2.6 + (a2.r-.5)*1.1;
-  float two = .5 + .5*cos(2.*ph + wob*1.3), one = .5 + .5*cos(ph + 1.1 + wob*.8);
-  float bnd = pow(two, 2.2)*(.45 + .75*one);
-  float env = smoothstep(rc*.50, rc*1.05, rl) * (1. - smoothstep(rc*1.1 + .4, rc*1.45 + 2.2, rl));
-  float bs = bnd*env*D.y*mix(1., asy, .9)*(1.-decay*.7);
-  bs = mix(bs*.45 + .42*env*smoothstep(.55, .78, a1.g*.6 + a1.b*.4), bs, smoothstep(0., .5, org));   // loose blobs before bands
-  float bandO = smoothstep(.17, .50, bs*(.10 + 1.45*conv));
-  float bandH = .40 + .37*smoothstep(.22, .95, conv*.95 + bs*.25 + (a3.a-.5)*.5);
-
-  // --- cirrus outflow: thin filaments drawn out anticyclonically
-  float Lu = log(ru + .3);
-  float cu = (anu + .85*Lu)/TAU;
-  float fib = textureLod(uNoise, vec2(cu*3., Lu*.33 - K.x*.012 + seed), clamp(log2(px*170./(ru+.3)), 0., 9.)).b;
-  float fib2 = textureLod(uNoise, vec2(cu*8., Lu*.6 - K.x*.02 + seed*3.), clamp(log2(px*420./(ru+.3)), 0., 9.)).r;
-  float out1 = ru/rc + (a1.r-.5)*1.1 + (fib2-.5)*.7;
-  float down = dot(pu/(ru+1e-3), sd)*B.z;                                   // shear smears the shield downwind
-  float cir = (1. - smoothstep(.75, 1.95 + .7*down, out1)) * mix(.35, 1., org) * (1.-decay*.75);
-  float cirO = cir * smoothstep(.12, .75, fib*.85 + (1.6-out1)*.42) * .82;
-  cirO *= mix(mix(.4, 1., asy), 1., .35);
-
-  // --- low cloud: inflow cumulus streets, and the swirl on the eye's floor
-  float street = smoothstep(.56, .84, a2.g*.40 + a3.g*.60 + .30*two*org - .12);
-  float low = street * pow(1. - smoothstep(rc*.8, rc + 3.9, rl + (a1.b-.4)*3.2), 1.4) * .85;
-  low = max(low, exp(-rl*rl/(.5+rc*.4)) * smoothstep(.40, .74, a2.r*.42 + a3.g*.25 + two*.36) * .8 * (1.-decay*.65));
-
-  // --- composite, top down
-  float hi = 1. - (1. - cdo)*(1. - bandO);
-  float H = mix(bandH, top, cdo/(cdo + bandO*(1.-cdo) + 1e-4));
-  float op = 1. - (1. - hi)*(1. - cirO);
-  H = mix(.70 + .08*fib, H, hi/(op + 1e-4));
-  // Carve the eye. At hurricane strength it clears; before that it is a dimple.
-  float clr = A.w * hole;
-  op = mix(op, op*.03, clr);
-  H = mix(H, .12, clr*.92);
-  float dim = hole * smoothstep(.36, .55, V) * (1. - A.w);
-  H -= dim*.22; op *= 1. - dim*.25;
-  low = mix(low, smoothstep(.40, .75, a3.r*.55 + a2.g*.45)*.55, clr);
-
-  inf = (1. - smoothstep(rc*1.0 + .8, rc*1.3 + 3.2, rl)) * smoothstep(0., .5, org + .25) * B.w;
-  float life = B.w;
-  px *= size;
-  return vec4(clamp(H, 0., 1.), clamp(op*life, 0., 1.), clamp(low*life, 0., 1.), conv);
+vec2 plate(vec2 q, float layer, float pxp){
+  float r = max(length(q), 1e-3), k = pow(r/8., .6)/r;                         // half-widths per degree
+  return textureLod(uPlates, vec3(.5 + .5*k*vec2(q.x, -q.y), layer), clamp(log2(pxp*k*256.) - .15, 0., 7.)).rg;
 }
 
-/* ---- everything else in the sky ------------------------------------------ */
-vec4 background(vec3 P, vec2 ll, float X){
-  float lat = ll.y, cl = max(.25, cos(lat/DEG));
-  vec2 uv = vec2((ll.x + 180.)/360., (60.5 - lat)/61.);
-  float inBand = smoothstep(-12., 2., lat) * (1. - smoothstep(58., 64., lat));
-  vec3 et = vec3(uv.x + .5/180., clamp((61. - lat)/62., .02, .98), uEnvT.x);
-  vec4 E = texture(uEnv, et);
-  vec2 wind = mix(vec2(-5., 0.), E.rg*102. - 51.2, uEnvT.y*inBand);
-  float vort = mix(.5, E.b, uEnvT.y*inBand);
-  // Flow-map again: cloud drifts with the real steering wind, two phases blended.
-  vec2 p = vec2(X*cl, lat);
-  vec4 a = vec4(0.), b = a, c = a; float ww = 0.;
+float fine(vec2 q, float pxq){ return textureLod(uDetail, q/4.57, clamp(log2(pxq*112.) - .3, 0., 9.)).r - .5; }
+
+/* ---- one tropical cyclone, in storm-centred degrees ---------------------- */
+vec4 cyclone(vec2 p0, int i, out float det){
+  vec4 A = uA[i], K = uK[i], D = uD[i], Q = uR[i];
+  float size = K.z, re = A.z, pxs = px/size;
+  vec2 p = p0/size; float r = length(p); det = 0.; if (r > K.y*1.12 + 3.4) return vec4(0.);
+  // Turn fast at the core and slower outside, then drift out with the cirrus. Two
+  // copies half a cycle apart fade in and out so nothing ever winds up.
+  float w = 1./(1. + pow(r/.85, 1.5)) + .035, x = max(0., r/re - 1.), near = exp(-x*x*.25);
+  const float T = 1.15;
+  vec2 f = vec2(0.); float ww = 0.; det = 0.;
   for (int k = 0; k < 2; k++){
-    float t = uTime/14. + float(k)*.5, f = fract(t), id = floor(t) + float(k)*13.;
-    float wt = 1. - abs(2.*f - 1.); ww += wt*wt;
-    vec2 q = p - wind*(f - .5)*.30 + h2(id)*0.;
-    a += wt*(nz(q + 3.7*float(k), .022) - .5);
-    b += wt*(nz(q*vec2(1., 1.25) + 7.1*float(k), .075) - .5);
-    c += wt*(nz(mat2(.8,.6,-.6,.8)*q + 1.3*float(k), .81) - .5);
+    float ph = fract(K.x/T + float(k)*.5), wt = smoothstep(.2, .8, 1. - abs(2.*ph - 1.)); if (wt < .004) continue;
+    vec2 q = rot(-w*(ph - .5)*T) * p * (1. - .05*(ph - .5)*smoothstep(1., 4., r));
+    det += wt*fine(q*size + K.w*3., px);
+    for (int j = 0; j < 4; j++){
+      float pw = uPw[i][j]; if (pw < .004) continue;
+      float s = uPs[i][j], e = uPe[i][j], eye = e > 0. ? 1. + (clamp(e/(re*s), .5, 2.) - 1.)*near : 1.;
+      vec2 v = plate(rot(-uPa[i][j]) * q * s * eye, uPi[i][j], pxs*s*eye);
+      pw *= wt*(.30 + v.r); pw *= pw*pw; f += v*pw; ww += pw;                    // cloud by cloud the colder top wins; a plain average looks like fog
+    }
   }
-  float iw = 1./sqrt(ww); a = a*iw + .5; b = b*iw + .5; c = c*iw + .5;
-  // Humidity 3-6 km up, from the same data the storms feel: moist air fills with
-  // cloud and dry air stays clear, so the sky itself is worth reading.
-  float rh = mix(.6, texture(uAir, et).b*1.02, uEnvT.y*inBand);
-  float wet = smoothstep(.40, .82, rh);
-  // Mid-latitude weather rides the troughs (cyclonic vorticity) in the real flow.
-  float mid = smoothstep(24., 40., abs(lat));
-  float syn = mid * smoothstep(.50, .74, vort + (rh-.55)*.35 + (a.r-.5)*.42 + (b.b-.5)*.22);
-  // Deep-tropical convergence zone: scattered clusters near 6-10 N.
-  float itcz = exp(-pow((lat - 7.5 - 2.5*sin(ll.x/23.))/4.2, 2.));
-  itcz = mix(itcz, max(itcz*.30, (1. - smoothstep(16., 29., abs(lat)))*.95) * smoothstep(.50, .82, rh), uEnvT.y*inBand);
-  float deep = itcz * smoothstep(.62, .84, a.g*.34 + b.g*.38 + c.g*.10 + .13*itcz + (a.r-.5)*1.1 + (vort-.5)*.5);
-  float hiO = clamp(max(syn*(.45 + .75*b.b), deep*(.30 + .85*b.r)), 0., 1.);
-  float cirrus = smoothstep(.62, .95, b.b*.7 + a.r*.45) * .30 * (.35 + mid) * mix(.35, 1.25, wet);
-  float H = mix(.60, .60 + .30*b.g*c.g + .10*deep, deep) + syn*.06*(c.r-.5);
-  float op = 1. - (1.-hiO)*(1.-cirrus);
-  float land = smoothstep(.5, .56, textureLod(uCoast, vec2((ll.x+180.)/360., (90.-lat)/180.), 1.).r);
-  // Trade cumulus and stratocumulus decks.
-  float patchy = smoothstep(.34, .74, a.r + (vort-.5)*.7*mid);
-  float cu = smoothstep(.60, .92, c.a*.42 + c.g*.36 + b.a*.30 + (a.r-.5)*.62 - .06) * (.4 + .6*patchy) * (1. - land*.55);
-  float sc = smoothstep(.50, .78, a.b*.6 + b.r*.5) * mid * .55;
-  float low = clamp(max(cu*.95, sc*(.45 + .6*c.g)), 0., 1.);
-  float arid = land * smoothstep(12., 20., lat) * (1.-smoothstep(32., 38., lat)) * smoothstep(-20., -8., ll.x) * (1.-smoothstep(58., 72., ll.x));
-  float k = uClouds * (1. - arid*.92);
-  return vec4(H, op*k, low*k, c.g);
+  f /= max(ww, 1e-9);
+  vec4 n1 = nz(p + h2(K.w*31.)*7., .13), n2 = nz(rot(-K.x*.2*w)*p + h2(K.w*17.)*5., .52);
+  // Clear or fill the eye to match the strength of the storm.
+  float hole = 1. - smoothstep(re*.35, re*1.05, r + (n2.r - .5)*re*.9);
+  f.r = mix(f.r, min(f.r, .14 + .14*n2.g), hole*A.y*.55); f.g = mix(f.g, min(f.g, .34 + .40*n2.g), hole*A.y*.5);
+  // Eyewall replacement: a second ring closes in, with a clearer moat inside it.
+  if (Q.x > .002){
+    float an = atan(p.y, p.x), rq = r*(1. + .07*sin(an*2. - K.x*.5 + K.w*9.)) + (n1.r - .5)*.30 + (n2.r - .5)*.16, w1 = re*1.75;
+    float patchy = mix(1., smoothstep(-.9, .5, sin(an + K.x*.35 + K.w*20.) + (n1.g - .5)*2.4), .6);   // rarely a full circle
+    float ring = exp(-pow((rq - Q.y)/.20, 2.)), gap = smoothstep(w1*1.15, w1*1.15 + .18, rq) * (1. - smoothstep(Q.y - .36, Q.y - .14, rq));
+    f.r += Q.x*(ring*.07*f.r - gap*patchy*(.13 + .20*(1. - n2.g))); f.g *= 1. - Q.x*gap*patchy*(.10 + .30*(1. - n2.g));
+  }
+  // Land and cold water: tops warm, then the shield breaks into tatters.
+  float tat = smoothstep(.30, .72, n1.r*.6 + n2.r*.4);
+  f.r *= 1. - D.x*(.22 + .42*tat); f.g *= 1. - D.x*tat*.55;
+  float rag = r + (n1.r - .5)*3.2 + (n1.g - .5)*1.2;
+  float W = (1. - smoothstep(K.y*.62, K.y*1.12, rag - 2.6*f.r)) * A.w;
+  return vec4(clamp(f, 0., 1.), W, r);
+}
+
+/* ---- everything else in the sky ------------------------------------------
+ * One wide picture holds several storm-free days over the Pacific, true to
+ * latitude. For each place we try four longitudes of it, keep the ones whose
+ * cloudiness suits the humidity there that day, and let the wind carry them. */
+vec3 pano(vec2 at, vec2 wind, float want, float cl, float env){
+  float w[4], sum = 0.;
+  for (int k = 0; k < 4; k++){                                                 // k = 0 is the sky as it was; the rest step in where it does not fit
+    vec2 m = textureLod(uSky, at + vec2(float(k)*.2617 + .09, 0.), 6.).rg;
+    float d = env*(m.r*.85 + m.g*.12 - want)/.13; w[k] = exp(-d*d - float(k)*mix(9., .55, env)) + .0004; sum += w[k];
+  }
+  float lod = clamp(log2(px/cl*4096./180.) - .1, 0., 8.), ww = 0.; vec3 f = vec3(0.);
+  for (int j = 0; j < 2; j++){
+    float ph = fract(uTime/18. + float(j)*.5), wt = smoothstep(.28, .72, 1. - abs(2.*ph - 1.)); if (wt < .004) continue;
+    vec2 c = at - wind*(ph - .5)*.09*vec2(1./(180.*cl), -1./68.);
+    f.b += wt*fine(c*vec2(180.*cl, 68.), px);
+    for (int k = 0; k < 4; k++){
+      float pw = w[k]/sum - .12; if (pw < 0.) continue;
+      vec2 v = textureLod(uSky, c + vec2(float(k)*.2617 + .09, 0.), lod).rg; pw *= wt*(.25 + v.g); pw *= pw; f.rg += v*pw; ww += pw;
+    }
+  }
+  f.rg /= max(ww, 1e-7); return f;
+}
+vec2 sky(vec2 ll, out float det){
+  float cl = max(.25, cos(ll.y/DEG)), la = ll.y > 61. ? 122. - ll.y : ll.y, lb = ll.y < -61. ? 122. + ll.y : -ll.y;
+  float inBand = uEnvT.y * smoothstep(-12., 2., ll.y) * (1. - smoothstep(58., 64., ll.y));
+  vec3 et = vec3((ll.x + 180.)/360. + .5/180., clamp((61. - ll.y)/62., .02, .98), uEnvT.x);
+  vec4 E = texture(uEnv, et);
+  vec2 wind = mix(vec2(-4., 0.), E.rg*102. - 51.2, inBand);
+  vec4 M = texture(uAir, et); float vort = mix(.5, E.a, inBand), rh = mix(.60, M.a*1.02, inBand), rhHere = mix(.60, M.b*1.02, inBand);
+  float mid = smoothstep(24., 40., abs(ll.y)), wet = smoothstep(.36, .84, rh);
+  float want = mix(.05, .46, wet) + mid*(vort - .5)*1.3 + mid*.06;
+  // South of the equator the same sky is flipped, so its storms turn the right way there too.
+  float north = smoothstep(-5.2, -.8, ll.y); vec3 g = vec3(0.);
+  if (north > 0.) g += north*pano(vec2(ll.x/180., (62. - la)/68.), wind, want, cl, inBand);
+  if (north < 1.) g += (1. - north)*pano(vec2(ll.x/180. + .41, (62. - lb)/68.), wind*vec2(1., -1.), want, cl, 0.);
+  vec2 f = g.rg; det = g.b;
+  wet = smoothstep(.30, .80, rhHere); f.r *= mix(.72, 1.06, wet); f.g *= mix(.76, 1.03, wet);   // and thin it where that day was locally dry
+  // Over land the sky was borrowed from the sea, so thin it, and clear the deserts.
+  float land = smoothstep(.5, .56, textureLod(uCoast, vec2((ll.x+180.)/360., (90.-ll.y)/180.), 1.).r);
+  float arid = land * smoothstep(12., 20., ll.y) * (1.-smoothstep(32., 38., ll.y)) * smoothstep(-20., -8., ll.x) * (1.-smoothstep(58., 72., ll.x));
+  f.g *= 1. - land*(.35*(1. - smoothstep(.1, .35, f.r)) + arid*.6);
+  if (ll.y < 1.) f *= mix(1., .82, smoothstep(1., -4., ll.y));
+  // The picture stops at 62 degrees; plain noise covers the caps, which only the home globe shows.
+  float cap = smoothstep(57., 68., abs(ll.y));
+  if (cap > 0.){ float a = ll.x/DEG; vec2 q = (90. - abs(ll.y))*vec2(cos(a), sin(a)); q += (nz(q, .011).rg - .5)*22.; vec4 k = nz(q, .024), m = nz(q*mat2(.8,.6,-.6,.8), .09);
+    f = mix(f, vec2(.34, .82)*smoothstep(.42, .72, k.r*.6 + m.r*.4 + (k.b - .4)*.22), cap); }
+  return f;
 }
 
 void main(){
@@ -247,23 +198,23 @@ void main(){
   if (r2 > 1.0) { o = vec4(0.); return; }
   float mu = sqrt(max(1e-3, 1. - r2));
   px = DEG / uView.z;
-  vec4 s = vec4(0.); float hide = 0.; bool any = false;
+  vec3 st = vec3(0.); float sw = 0., open = 1.;
   for (int i = 0; i < uCount; i++){
-    float d = dot(P, uC[i]); if (d < .955) continue;           // ~17 deg reach
+    float d = dot(P, uC[i]); if (d < .94) continue;            // ~20 deg reach
     vec2 q = vec2(dot(P, uE[i]), dot(P, uN[i])) * DEG;
-    float inf; vec4 c = cyclone(q, i, inf);
-    float k = c.g*(1. - s.g);                                  // later storms slide underneath
-    s.r = max(s.r*step(.001, s.g), mix(s.r, c.r, c.g > s.g ? 1. : 0.)); s.g += k; s.b = max(s.b, c.b); s.a = mix(s.a, c.a, any ? .5 : 1.);
-    hide = max(hide, inf); any = true;
+    float l = length(q), det; q *= asin(min(1., l/DEG))*DEG/max(l, 1e-4);
+    vec4 c = cyclone(q, i, det); if (c.b < .002) continue;
+    float k = c.b/(.15 + c.a*c.a); st += vec3(c.rg, det)*k; sw += k; open *= 1. - c.b;   // between two storms the nearer one rules
   }
-  vec4 b = vec4(0.);
-  if (uClouds > .001) { px /= mix(1., mu, .5); vec2 ll = lonlat(P); b = background(P, ll, ll.x);
-    float sm = .5*smoothstep(168., 180., abs(ll.x));           // cross-fade the date-line seam
-    if (sm > 0.) b = mix(b, background(P, ll, ll.x - sign(ll.x)*360.), sm);
-    b.gb *= 1. - hide*vec2(.96, .62); }
-  float op = 1. - (1.-s.g)*(1.-b.g);
-  float H = op > .001 ? mix(b.r, s.r, s.g/(s.g + b.g*(1.-s.g) + 1e-4)) : 0.;
-  o = vec4(H, op, max(s.b, b.b), any ? mix(b.a, s.a, max(hide, s.g)) : b.a);
+  vec2 ll = lonlat(P); vec3 f = vec3(0.);
+  if (open > .003 && uClouds > .001) { float keep = px, det; px /= mix(1., mu, .5); f.rg = sky(ll, det); f.b = det; px = keep; }
+  if (sw > 0.) f = mix(st/sw, f, open);
+  // The pictures resolve 2 to 5 km. Closer than that, finer real cumulus fills in.
+  float zoom = smoothstep(.055, .012, px), low = 1. - smoothstep(.10, .34, f.r);
+  f.g += zoom * f.b * low * 1.6 * f.g * (1. - .6*f.g);
+  float tex = f.b + .5;
+  f.rg *= mix(1., uClouds, open);
+  o = vec4(clamp(f.rg, 0., 1.), 1. - open, tex);
 }`;
 
 export const SHADE = `#version 300 es
@@ -333,8 +284,8 @@ void main(){
   float edge = (r - 1.)*R;
   float limbLit = .35 + .65*smoothstep(-.6, .7, dot(normalize(v + 1e-5), uSun.xy));
   vec3 space = vec3(.010,.017,.030);
-  float hal = exp(-max(0., r - 1.)*38.);
-  space += vec3(.16,.42,.86)*hal*hal*.75*limbLit + vec3(.05,.13,.30)*hal*.30*limbLit;
+  float hal = exp(-max(0., r - 1.)*46.);
+  space += (vec3(.22,.50,.92)*pow(hal, 3.2)*.80 + vec3(.05,.14,.33)*hal*.24)*limbLit;
   vec2 sc = f/(dpr*11.), sg = floor(sc); vec3 st = fract(sin(dot(sg, vec2(12.98, 78.23)))*vec3(43758.5, 9171.3, 2617.7));
   float starR = length(fract(sc) - .2 - .6*st.yz)*11.;
   space += vec3(.62,.70,.84)*step(.982, st.x)*(.25 + .75*st.y*st.z)*exp(-starR*starR*1.6)*smoothstep(1.02, 1.1, r);
@@ -350,62 +301,53 @@ void main(){
 
   // --- surface
   vec3 day = textureLod(uDay, eq, lod).rgb; day *= day;                      // cheap linearise
-  vec3 sea = vec3(.006,.028,.060) + day/(1. + 5.*day.b)*vec3(.50,.85,.80);
+  vec3 sea = vec3(.004,.021,.046) + day/(1. + 6.*day.b)*vec3(.40,.72,.70);
   float shelf = smoothstep(-22., 0., cpx/(TAU*R/4096.)) * (1.-land);
   sea += vec3(.0,.020,.026)*shelf*shelf;
-  vec3 ground = day*1.55 + vec3(.006,.010,.016);
+  vec3 ground = day*1.62/(1. + .85*day) + vec3(.005,.009,.015);
+  // Islands too small for the land picture show open water there, so give them forest.
+  ground = mix(ground, vec3(.030,.058,.026), smoothstep(-.004, .012, day.b - max(day.r, day.g))*(1. - smoothstep(.10, .25, day.g)));
   vec3 col = mix(sea, ground, land);
-  float glint = pow(max(0., dot(normalize(uSun + vec3(0.,0.,1.)), vec3(v, mu))), 90.);
-  col += vec3(.55,.60,.58)*glint*(1.-land)*.10;
+  // Sunlight on the water: a broad sheen with a brighter heart, as wide as the waves are rough.
+  float half_ = max(0., dot(normalize(uSun + vec3(0.,0.,1.)), vec3(v, mu)));
+  col += vec3(.60,.62,.58)*(pow(half_, 34.)*.050 + pow(half_, 220.)*.075)*(1.-land);
 
   // --- clouds
   vec4 c = cl(f);
-  float h1 = dpr*1.15;
-  vec4 cx = cl(f + vec2(h1,0.)), cy = cl(f + vec2(0.,h1)), cx2 = cl(f - vec2(h1,0.)), cy2 = cl(f - vec2(0.,h1));
-  // relief is height x opacity so cloud edges roll off instead of cutting
-  #define TOP(q) ((q).r*(q).g + .16*(q).b*(1.-(q).g) + .035*((q).a-.5)*(q).g)
-  float kmPx = 6371./R;
-  float slope = clamp(22./kmPx/dpr, 1.6, 5.5);
-  float h2 = dpr*3.6;
-  vec2 g1 = vec2(TOP(cx2)-TOP(cx), TOP(cy2)-TOP(cy));
-  vec4 ex = cl(f + vec2(h2,0.)), ey = cl(f + vec2(0.,h2)), ex2 = cl(f - vec2(h2,0.)), ey2 = cl(f - vec2(0.,h2));
-  vec2 g2 = vec2(TOP(ex2)-TOP(ex), TOP(ey2)-TOP(ey));
-  vec2 g = g1*.55 + g2*.42;
-  g /= 1. + 3.2*length(g);                                                   // keep steep edges from blowing out
+  float h1 = dpr*1.1, h2 = dpr*3.4;
+  // relief: mostly the infrared cloud-top height, sharpened by the visible picture
+  #define TOP(q) ((q).r + .06*(q).g)
+  vec2 g1 = vec2(TOP(cl(f - vec2(h1,0.))) - TOP(cl(f + vec2(h1,0.))), TOP(cl(f - vec2(0.,h1))) - TOP(cl(f + vec2(0.,h1))));
+  vec2 g2 = vec2(TOP(cl(f - vec2(h2,0.))) - TOP(cl(f + vec2(h2,0.))), TOP(cl(f - vec2(0.,h2))) - TOP(cl(f + vec2(0.,h2))));
+  float kmPx = 6371./R, slope = clamp(20./kmPx/dpr, 1.4, 5.5);
+  vec2 g = g1*.62 + g2*.40; g /= 1. + 3.*length(g);
   vec3 n = normalize(vec3(g*slope, 1.));
-  float lam = dot(n, uSun);
-  float t0 = TOP(c), sh = 0.;
-  vec2 sd = normalize(uSun.xy)*dpr;
-  for (int i = 1; i <= 7; i++){ float d = float(i)*float(i)*.42 + 1.2; vec4 q = cl(f + sd*d); sh = max(sh, (TOP(q) - t0 - d*.017)*(1. - float(i)/9.)); }
-  sh = smoothstep(.0, .24, sh);
-  float dl = clamp(lam*1.18 + .10, 0., 1.25);
-  float lit = mix(dl, dl*.45, sh);
-  vec3 white = mix(vec3(.30,.38,.52), vec3(1.0,.975,.94), smoothstep(.08, 1.02, lit));
-  float body = smoothstep(.02, .95, c.g);
-  vec3 hiC = white * mix(.74, 1.03, smoothstep(.45, .98, c.r));
-  col *= 1. - .55*sh*(1.-body);
-  float lowO = c.b*(.80 - .30*uIR);
-  vec3 lowC = mix(vec3(.34,.42,.54), vec3(.90,.92,.94), smoothstep(.1, .95, lit)) * .92;
-  vec3 vis = mix(col, lowC*lowC, lowO*.88);
-  vis = mix(vis, hiC*hiC, clamp(body*1.04, 0., 1.));
+  float lam = dot(n, uSun)/max(.2, uSun.z);                                   // 1 on a flat top
+  float t0 = TOP(c), sh = 0.; vec2 sd = normalize(uSun.xy)*dpr;
+  for (int i = 1; i <= 6; i++){ float d = float(i)*float(i)*.5 + 1.2; vec4 q = cl(f + sd*d); sh = max(sh, (TOP(q) - t0 - d*.017)*(1. - float(i)/8.)); }
+  sh = smoothstep(.02, .30, sh);
+  float A = max(0., c.g - .085)/.915; A *= A; float lit = clamp(mix(1., lam, .50), .35, 1.2) * (1. - .34*sh);
+  vec3 white = mix(vec3(.50,.58,.72), vec3(1.0,.985,.96), smoothstep(.45, 1.05, lit)) * lit;
+  col *= 1. - .50*sh*(1. - A);
+  vec3 vis = mix(col, white*.97, clamp(A*1.03, 0., 1.));
+  float body = smoothstep(.05, .7, A);
   // day side, haze and limb darkening
   float sunUp = smoothstep(-.12, .40, dot(vec3(v, mu), uSun));
   sunUp = mix(1., sunUp, uNightAmt);
   vec3 lights = textureLod(uNight, eq, max(0., lod - 1.)).rrr*vec3(1.,.72,.38);
-  vis = vis*mix(.018, 1., sunUp) + lights*lights*(1.-sunUp)*(1.-body)*1.3 + hiC*body*(1.-sunUp)*vec3(.010,.016,.030);
+  vis *= mix(vec3(1.12,.74,.50), vec3(1.), smoothstep(.02, .62, sunUp));      // low sun reddens what it lights
+  vis = vis*mix(.018, 1., sunUp) + lights*lights*(1.-sunUp)*(1.-body)*2.4 + white*A*(1.-sunUp)*vec3(.010,.016,.030);
   float haze = pow(1.-mu, 2.6);
   vis = mix(vis, vec3(.16,.34,.62)*mix(.10, 1., sunUp), haze*.62);
   vis = sqrt(max(vis, 0.));                                                   // back to display space
   vis = mix(vec3(dot(vis, vec3(.3,.55,.15))), vis, 1.08);
 
-  // --- infrared
+  // --- infrared: the height channel is a real 10.3 micron temperature, rescaled
   float absLat = abs(ll.y);
   float sfc = mix(27. - .010*absLat*absLat, 25. - .012*absLat*absLat, land);
-  sfc -= c.b*mix(6., 9., c.a);
-  float cold = 24. - 109.*c.r - (c.a - .5)*7.*smoothstep(.35,.9,c.g);
-  float bt = mix(sfc, cold, pow(c.g, 1.15));
+  float bt = mix(sfc, -86., c.r);
   vec3 ir = irColor(bt);
-  ir = mix(ir, vec3(.62,.66,.70), (1.-smoothstep(.4, 1.3, abs(cpx)/dpr))*.45*(1.-body*.6));
+  ir = mix(ir, vec3(.62,.66,.70), (1.-smoothstep(.4, 1.3, abs(cpx)/dpr))*.45*(1.-smoothstep(.2, .6, c.r)*.6));
   ir *= mix(1., .55, pow(1.-mu, 3.));
   col = mix(vis, ir, uIR);
 

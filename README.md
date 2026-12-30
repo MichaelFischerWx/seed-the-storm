@@ -56,6 +56,7 @@ It needs WebGL 2 and `DecompressionStream`: Chrome or Edge 80+, Firefox 113+, Sa
 | `js/stage.js` | Camera, map gestures, tracks, wind particles, live storm windows |
 | `js/gfx/shaders.js` | The clouds, lighting, infrared and data layers (GLSL) |
 | `js/gfx/look.js` | Turns intensity, shear, core moisture and decay into a storm's appearance |
+| `js/gfx/plates.js` | List of the real satellite scenes, written by `migrate/build_clouds.py` |
 | `js/gfx/globe.js` | WebGL plumbing: textures, passes, viewports, snapshots |
 | `js/sim/era5.js` | Loads and samples the data pack |
 | `js/sim/model.js` | Track and intensity model |
@@ -71,21 +72,30 @@ and the storm close-ups are aimed at. Resolution drops automatically when frames
 
 ### How the storms are drawn
 
-Nothing is a photo or a video. Each frame, a shader builds a field of cloud height and
-opacity, then lights it as a visible image or maps it to brightness temperature for the
-infrared view. The storm's structure follows its state, loosely after the Dvorak patterns:
+The clouds are real and the storms are not. `assets/clouds/` holds 55 scenes of real tropical
+cyclones over open ocean, seen by NOAA's GOES-16, 17 and 18 between 2019 and 2024: visible
+reflectance (0.64 µm) and cloud-top temperature (10.3 µm), centered, cleaned of sun glint and stretched so the core
+keeps the most pixels. The scenes are sorted by stage of life, much as an analyst would with the Dvorak
+technique: depression, curved bands, dense overcast, ragged eye, clear eye, sheared,
+turning extratropical, spinning down.
 
-- **Weak:** ragged convection and curved bands. **Hurricane:** a dense overcast and a
-  forming eye. **Major:** a clear, round eye in cold, smooth cloud.
-- **Shear** pushes the overcast downshear-left and exposes the center, using the real shear
-  direction at the storm. A **dried-out core** loses cloud and symmetry.
-- **Eyewall replacement** shows as a second ring closing in on the first, with a gap between
-  them, and leaves a wide eye behind. Storms also come in different sizes and grow with age
-  and latitude; that part is for the pictures only.
-- **Land and cool water** warm the cloud tops and thin the storm. Poleward storms stretch out.
+Each frame, a shader rebuilds every storm from up to four of those scenes, chosen and mixed by
+`js/gfx/look.js` from the simulated wind, shear, core moisture, latitude and decay:
 
-The clouds between the storms follow the data too: moist air fills in and dry air stays
-clear. Rotation is slowed down so it can be seen, which the game says. Storms are enlarged on the map (not in the close-ups) so they can be read.
+- The colder cloud wins the mix, pixel by pixel, so blends keep their texture.
+- Scenes turn so that their thunderstorms lean **downshear**, using the real shear direction at the storm.
+- The picture is spun, fastest at the core, and the eye is resized to suit the storm.
+- **Eyewall replacement** adds a second ring that closes in, with a gap inside it, and leaves
+  a wide eye behind. **Land and cool water** warm the tops and break up the shield.
+- The four storms of a round never share a scene. The debrief says whose clouds you are looking at.
+
+The sky between the storms is four storm-free Pacific days joined into one picture that is
+true to latitude. For each place the shader tries four longitudes of it, keeps the ones whose
+cloudiness fits that day's humidity and vorticity, and lets the real steering wind carry them.
+
+The visible view lights that cloud by height and brightness. The infrared view is a real
+brightness temperature. Rotation is slowed down so it can be seen, which the game says, and storms are
+enlarged a little on phone-sized maps so they can be read.
 
 ## Physics
 
@@ -184,7 +194,8 @@ do not disturb the invented ones. The dealer only draws months listed in `data/m
 pack works for testing. Point elsewhere with `window.SEEDSTORM_DATA = { base: 'https://…' }`.
 
 `assets/earth/` is built by `migrate/build_earth.py` from NASA Blue Marble, NASA Black
-Marble and Natural Earth coastlines.
+Marble and Natural Earth coastlines. `assets/clouds/` and `js/gfx/plates.js` are built by
+`migrate/build_clouds.py`, which reads the GOES archives on Amazon S3 directly.
 
 ## Leaderboard (optional)
 
@@ -199,5 +210,6 @@ left as it was. The board is always off on `localhost`.
 Contains modified Copernicus Climate Change Service information (ERA5), partly by way of
 WeatherBench 2 (Google Research). Upper-ocean climatology from the
 [NOAA UFS replay](https://psl.noaa.gov/data/ufs_replay/) (NOAA PSL, CC BY 4.0). IBTrACS from
-NOAA NCEI. Blue Marble and Black Marble from NASA. Coastlines from Natural Earth. Typeface:
+NOAA NCEI, storm names from HURDAT2. Cloud imagery from NOAA GOES-16, 17 and 18, in the
+public domain. Blue Marble and Black Marble from NASA. Coastlines from Natural Earth. Typeface:
 Archivo, under the SIL Open Font License (`assets/fonts/OFL.txt`).

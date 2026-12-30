@@ -3,6 +3,7 @@
  *   setEnv  RGBA8 3D textures (lon, lat, day) on the pack's 2-degree grid. One holds
  *           the steering wind and its cyclonic vorticity, the other shear u, shear v
  *           and humidity. Apart from the vorticity these are the pack's own bytes.
+ *           The fourth channels hold broad averages of the vorticity and the humidity.
  *           The GPU interpolates between days, so the sky and the data maps evolve
  *           together.
  *   setMpi  R8 potential intensity, bled a few cells over land so the coast is
@@ -24,7 +25,26 @@ export function packEnv(env, frames) {
       }
     }
   }
+  broad(air, 2, air, 3, nx, ny, frames); broad(data, 2, data, 3, nx, ny, frames);
   return { nx, ny, days: frames, data, air: { nx, ny, data: air } };
+}
+
+/* Average one channel over about 14 degrees each way into another. The sky picks its
+ * clouds by this broad view, so that whole weather systems survive the choice. */
+function broad(from, c, to, d, nx, ny, frames, r = 3) {
+  const row = new Float32Array(nx * ny);
+  for (let f = 0; f < frames; f++) {
+    const o = f * nx * ny * 4;
+    for (let i = 0; i < ny; i++) for (let j = 0, t = 0; j < nx; j++) {
+      if (!j) for (let k = -r; k <= r; k++) t += from[o + (i * nx + ((k + nx) % nx)) * 4 + c];
+      else t += from[o + (i * nx + ((j + r) % nx)) * 4 + c] - from[o + (i * nx + ((j - r - 1 + nx) % nx)) * 4 + c];
+      row[i * nx + j] = t / (2 * r + 1);
+    }
+    for (let j = 0; j < nx; j++) for (let i = 0; i < ny; i++) {
+      let t = 0; for (let k = -r; k <= r; k++) t += row[Math.max(0, Math.min(ny - 1, i + k)) * nx + j];
+      to[o + (i * nx + j) * 4 + d] = t / (2 * r + 1);
+    }
+  }
 }
 
 export function packMpi(env) {

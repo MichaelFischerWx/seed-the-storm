@@ -52,11 +52,26 @@ const GENESIS = {
   },
 };
 
-/* Invented names, all from nature, so no round ever borrows a real storm's. */
-const NAMES = [
-  ['Aspen', 'Aster', 'Amber', 'Alder', 'Agate', 'Acorn'], ['Briar', 'Basil', 'Birch', 'Bonsai', 'Beacon', 'Breeze'],
-  ['Coral', 'Cedar', 'Clover', 'Comet', 'Cinder', 'Cobalt'], ['Dune', 'Dusk', 'Drift', 'Daisy', 'Delta', 'Dahlia'],
-];
+/* Invented names from nature, any letter of the alphabet, and never a person's
+ * name, so a round is not mistaken for a real season. */
+const NAMES = `Acorn Agate Alder Almond Anchor Apricot Aspen Atlas Badger Bamboo Basalt Beacon Birch Bison Bramble Briar
+Cactus Canyon Cedar Cinder Clover Cobalt Comet Copper Cricket Dapple Domino Dragonfly Driftwood Drizzle Dune Dusk
+Echo Eclipse Elk Ember Equinox Everglade Falcon Feather Fennel Fig Fjord Flint Foxglove Frost Galaxy Garnet Geyser Glacier Granite Grove Gull
+Harbor Harvest Hawthorn Heron Hickory Horizon Ibis Iceberg Indigo Inlet Ironwood Jackdaw Jaguar Jasper Jetty Juniper Jupiter
+Kelp Kestrel Kite Kiwi Koala Krill Lagoon Lantern Larch Lichen Lotus Lunar Lynx Magma Mango Maple Marble Marigold Meadow Meteor Moss
+Narwhal Nebula Nectar Nettle Nova Nutmeg Oak Oasis Obsidian Onyx Orbit Orchid Osprey Otter Pebble Pelican Pepper Pine Plum Prairie Puffin
+Quail Quartz Quasar Quill Quince Quiver Raven Redwood Reef Rhubarb Ridge Ripple River Saffron Sequoia Shadow Shale Sparrow Spruce Summit Sycamore
+Tamarind Teak Thistle Thyme Tide Topaz Tulip Tundra Twilight Umber Umbra Upland Urchin Valley Vapor Velvet Vine Vortex Voyager
+Walnut Walrus Whisper Willow Wisteria Wren Xenon Xylem Yarrow Yew Yonder Yucca Zenith Zephyr Zigzag Zinnia Zircon`.split(/\s+/);
+const ALIKE = { I: 'J', J: 'I', O: 'Q', Q: 'O', U: 'V', V: 'U', M: 'W', W: 'M' };             // badges that are hard to tell apart
+
+/* n names with different first letters, in alphabetical order like a real season's list. */
+function christen(r, n) {
+  const by = {}, out = []; for (const x of NAMES) (by[x[0]] = by[x[0]] || []).push(x);
+  let L = Object.keys(by);
+  while (out.length < n) { const k = pick(r, L); out.push(pick(r, by[k])); L = L.filter((x) => x !== k && x !== ALIKE[k]); }
+  return out.sort();
+}
 
 export function hash(s) { let h = 2166136261 >>> 0; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
 export function rng(a) { return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -156,6 +171,6 @@ function tryDeal(r, env, basin, n) {
     const q = merit(G, whim); if (!best || q > best.q) best = { G, q };
   }
   if (!best) return [];
-  const names = best.G.map((_, i) => pick(r, NAMES[i]));
-  return best.G.map((res, i) => ({ ...res, i, letter: 'ABCD'[i], name: names[i], kin: names, look: r(), size: sizeOf(res.seed, basin.key) }));
+  const names = christen(r, best.G.length), cast = (r() * 1000) | 0;
+  return best.G.map((res, i) => ({ ...res, i, letter: names[i][0], name: names[i], kin: names, look: r(), cast: cast + i, size: sizeOf(res.seed, basin.key) }));
 }

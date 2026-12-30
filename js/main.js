@@ -17,7 +17,7 @@ const app = {
   screen(name) {
     const st = this.stage; document.body.dataset.screen = name; st.onTick = null; st.onTap = null; st.windows = []; st.sizeBoost = null; st.goal.clouds = 1;
     for (const id of ['#panel', '#tools', '#bar']) { const e = $(id); if (id !== '#bar') e.replaceChildren(); e.scrollTop = 0; e.onclick = null; }
-    $('#live').textContent = '';
+    $('#live').textContent = ''; $('#frame').replaceChildren();
   },
   settle() { const r = $('#frame').getBoundingClientRect(); if (r.width > 10 && r.height > 10) this.stage.frame = { x: r.left, y: r.top, w: r.width, h: r.height }; },
 
@@ -36,7 +36,7 @@ const app = {
     $('.daily').onclick = () => (done ? this.recap(S.daily) : this.play('daily')); $('.sgo').onclick = () => this.play(Game.season(this, basin)); $('.lab').onclick = () => new Lab(this).start(); $('.notes-b').onclick = () => openNotes(s); $('.how').onclick = about;
     s.tracks = []; s.setMarks([]); s.wind = false; s.interactive = false; s.setMode('sat'); s.goal.night = 1; s.drift = -1.1; s.goal.dim = 1;
     s.storms = [[23, -58, 138, 0.2, 5], [16, -36, 62, 0.62, 12], [16, -113, 100, 0.8, 9], [21, 134, 150, 0.45, 4], [15, 158, 75, 0.9, 14], [16, 87, 85, 0.3, 14], [32, -72, 55, 0.7, 26], [18, -148, 110, 0.55, 6]].map(([lat, lon, v, seed, shear]) => ({ lat, lon, v, seed, shear, dir: 0.2, life: 1, clock: seed * 40 }));
-    this.settle(); const small = innerWidth < 900; s.fly({ globe: small ? 1.16 : 1.02, lon: s._drawn ? s.cam.lon : -62, lat: 17, dx: small ? 0 : 0.03, dy: small ? 0.04 : 0 }, 1800);
+    this.settle(); const small = innerWidth < 900; s.fly({ globe: small ? 1.9 : 1.02, lon: s._drawn ? s.cam.lon : -62, lat: small ? 21 : 17, dx: small ? 0 : 0.03, dy: small ? 0.22 : 0 }, 1800);
     // Warm up round one once the page is quiet, unless the player asked to save data.
     clearTimeout(this.warm); if (!done && !(navigator.connection && navigator.connection.saveData)) this.warm = setTimeout(() => { if (!this.game) { this.ready = Game.daily(this); this.ready.prepare(0).catch(() => {}); } }, 2500);
   },
@@ -57,9 +57,9 @@ const app = {
     $('#panel').innerHTML = `<div class="load"><h2>Someone grew this storm</h2><p class="sub">Loading ${MONTHS[q.month]} ${q.year}.</p><progress max="1" value="0"></progress></div>`; this.settle(); s.fly({ lon: B.view[0], lat: B.view[1], half: B.view[2] }, 1200);
     try {
       const env = await loadMonth(q.year, q.month, (k) => { const b = $('.load progress'); if (b) b.value = k; }); env.basin = q.basin; env.atlantic = q.basin === 'atl'; env.start = Math.min(env.nDays - 1, q.day - 1);
-      const [st, ...extra] = grow(env, [{ lat: q.lat, lon: q.lon }, ...(q.rest || [])]).map((r, i) => ({ ...r, i, look: i ? draw(r.seed, 80) : 0.42, size: sizeOf(r.seed, q.basin) })); Object.assign(st, { letter: 'S', name: 'This storm', mid: 'this storm' }); if (st.track.length < 6) throw new Error('empty track');
+      const [st, ...extra] = grow(env, [{ lat: q.lat, lon: q.lon }, ...(q.rest || [])]).map((r, i) => ({ ...r, i, look: i ? draw(r.seed, 80) : 0.42, cast: Math.floor(draw(q, 81) * 997) + i, size: sizeOf(r.seed, q.basin) })); Object.assign(st, { letter: 'S', name: 'This storm', mid: 'this storm' }); if (st.track.length < 6) throw new Error('empty track');
       const g = this.game = new Game(this); Object.assign(g, { mode: 'watch', i: 0, rounds: [0], pick: 0, call: 0, R: { env, storms: [st], extra, F: [facts(st)], basin: B, date: new Date(Date.UTC(q.year, q.month - 1, env.start + 1)) } });
-      s.setEnv(env);
+      await s.dress([st, ...extra]); s.setEnv(env);
       g.race({ done: () => { this.screen('plant'); $('#panel').innerHTML = `<div class="head"><h2>It peaked as a ${esc(strength(st.peakV, B.term))}</h2><p class="sub">${esc(fate(st, facts(st)))} Think you can spot the next one?</p></div><div class="go"><button class="btn rp">Watch again</button><button class="btn primary pl">Play today’s forecast</button></div>`; this.settle(); g.park(st); $('.rp').onclick = () => this.watch(q); $('.pl').onclick = () => this.play('daily'); } });
     } catch (e) { console.error(e); toast('That storm could not be loaded'); this.home(); }
   },
@@ -71,16 +71,16 @@ function about() {
     <p><b>The weather is real.</b> Winds, wind shear and humidity come from the ERA5 reanalysis, day by day, for a random date between 1991 and 2020, over that month’s ocean potential. The real storms of the day have been taken out. The storms you see are invented, and so are their names.</p>
     <p><b>The storms follow physics.</b> Each one drifts with the real steering winds. Its strength comes from FAST, a model by Kerry Emanuel that follows two things: the wind, and how moist the storm’s core is. Warm water powers the wind. Shear lets outside air into the core, and dry air does the most harm. Strong or slow storms also stir up cold water and weaken themselves. The strongest go through eyewall replacements, and storms that come close steer each other.</p>
     <p><b>We checked it.</b> Grown from the birthplaces of 826 real storms it had not been tuned on, the model’s peak winds matched the real ones with a correlation of 0.70. That is good enough to learn from, and not good enough for real decisions.</p>
-    <p><b>The pictures are drawn, not photographed.</b> Your device paints the clouds live from each storm’s strength, shear, moisture and surroundings. Rotation is slowed down so you can see it.</p>
+    <p><b>The clouds are real, the storms are not.</b> The cloud patterns come from NOAA’s GOES satellites: 55 scenes of real storms, from loose depressions to Category 5. Your device blends, turns and spins them live to match each invented storm’s strength, shear and surroundings, so what you see is a likeness and not a record. Rotation is slowed down so you can follow it.</p>
     <h3>Scoring</h3><p>100 points for picking the strongest storm, or part of that for coming close. 50 for its exact peak category, 25 if you are one off. You can double one round per game. Each unused recon flight is worth 15.</p>
-    <h3>Credits</h3><p>Contains modified Copernicus Climate Change Service information (ERA5). Real storm statistics from IBTrACS. Imagery base from NASA Blue Marble and Black Marble. Coastlines from Natural Earth. Upper-ocean climatology from the NOAA UFS replay. Intensity model after Emanuel (2017), with decay over land after Kaplan and DeMaria (1995).</p>`);
+    <h3>Credits</h3><p>Contains modified Copernicus Climate Change Service information (ERA5). Real storm statistics from IBTrACS. Cloud imagery from NOAA GOES-16, 17 and 18. Land and night imagery from NASA Blue Marble and Black Marble. Coastlines from Natural Earth. Upper-ocean climatology from the NOAA UFS replay. Intensity model after Emanuel (2017), with decay over land after Kaplan and DeMaria (1995).</p>`);
 }
 
 function boot() {
   try { app.stage = new Stage($('#sky'), $('#ink'), $('#marks')); } catch (e) {
     console.error(e); document.body.dataset.screen = 'nogl'; $('#panel').innerHTML = '<h1>Seed the Storm</h1><p class="lede">This game draws its storms with WebGL 2, and it could not start here. Try a recent version of Chrome, Safari, Firefox or Edge, with hardware acceleration turned on.</p>'; return;
   }
-  window.__app = app; app.stage.globe.load('assets/earth/').catch((e) => console.warn('base map:', e));
+  window.__app = app; app.stage.globe.load('assets/').catch((e) => console.warn('base map:', e));
   const q = readLink(location.hash); if (location.hash) history.replaceState(null, '', location.pathname + location.search);
   if (q && !q.old) app.watch(q); else { app.home(); if (q) toast('That link is from an older version. Here is today’s game instead', 4500); }
   addEventListener('hashchange', () => { const l = readLink(location.hash); if (l && !l.old) { history.replaceState(null, '', location.pathname + location.search); if (app.game) app.game.over = true; app.watch(l); } });

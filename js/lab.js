@@ -10,7 +10,7 @@ import { $, $$, el, icon, catColor, store, track } from './ui/kit.js';
  * tapered to nothing over cool water. Scaled so that a storm with everything
  * going for it settles near that observed maximum. */
 const mpiFromSst = (c) => 0.83 * (28.2 + 55.8 * Math.exp(0.1813 * (Math.min(c, 30.3) - 30))) * Math.max(0, Math.min(1, (c - 23) / 4)) * MS_KT;
-const HALF = 5;                                      // degrees from the storm to the edge of the view
+const HALF = innerWidth < 900 ? 5 : 6.4;                                      // degrees from the storm to the edge of the view
 const HPS = 5;                                      // storm hours per second
 
 const TASKS = [
@@ -44,7 +44,7 @@ export class Lab {
     const seg = () => $$('#tools [data-l]').forEach((b) => b.setAttribute('aria-checked', b.dataset.l === stage.mode)); seg();
     $('#tools .seg').onclick = (e) => { const b = e.target.closest('[data-l]'); if (b) { stage.setMode(b.dataset.l); seg(); } };
     // name, degrees east and north of the center, weakest storm that shows it, label side
-    const PARTS = [['Eye', 0, 0, 80, ''], ['Eyewall', -0.36, 0.36, 72, 'lt'], ['Dense overcast', 0.8, 1.05, 45, ''], ['Rainband', 1.5, -1.75, 34, ''], ['Outflow cloud', -1.35, -1.6, 50, 'lt']];
+    const PARTS = [['Eye', 0, 0, 98, ''], ['Eyewall', -0.34, 0.34, 88, 'lt'], ['Dense overcast', 0.8, 1.05, 45, ''], ['Rainband', 1.5, -1.75, 34, ''], ['Outflow cloud', -1.35, -1.6, 50, 'lt']];
     let parts = null;
     $('#parts').onclick = (e) => { const on = !parts; e.currentTarget.setAttribute('aria-pressed', on); parts = on ? PARTS.map(([t, x, y, min, side]) => ({ el: el(`<span class="part ${side}"><i></i><b>${t}</b></span>`), x, y, min, lat: 0, lon: 0 })) : null; stage.setMarks(parts || []); stage.fly({ lon: stage.storms[0].lon, lat: stage.storms[0].lat, half: on ? 3.3 : HALF }, 700); };
     const p0 = this.storm(S); stage.storms = [p0]; app.settle(); stage.fly({ lon: p0.lon, lat: p0.lat, half: HALF }, 1500);

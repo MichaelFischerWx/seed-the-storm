@@ -2,35 +2,70 @@
  *
  * The mapping follows how satellite analysts read storms (the Dvorak idea):
  * a loose cluster -> curved bands -> a dense overcast -> a ragged eye -> a clear
- * eye in a cold ring. Shear pushes the cold cloud off the centre; land and cold
- * water break it apart.
+ * eye in a cold ring. Each step is a set of real satellite scenes ("plates").
+ * Shear swaps in scenes whose thunderstorms have been pushed off the centre and
+ * turns them to face downwind; land and cold water strip a storm to its low swirl.
  */
+import { PLATES } from './plates.js';
+
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 export const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const mix = (a, b, t) => a + (b - a) * t;
 
-/* s: { v kt, shear kt, dir (radians, direction the shear points toward, math
- *      convention), m 0..1 core moisture, decay 0..1, lat, seed, size,
- *      ring 0..1 progress of an eyewall replacement (-1 if none), eye width x }  */
+/* PLATES index lists by stage of life: l0..l4 clean storms from depression to
+ * Category 5, s1/s2 sheared, dy dying swirl, et going extratropical. */
+const SETS = {}; PLATES.forEach((p, i) => (SETS[p.c] = SETS[p.c] || []).push(i));
+const LEVELS = [['l0', 27], ['l1', 49], ['l2', 78], ['l3', 106], ['l4', 134]];
+const OFFSET = { l0: 0, l1: 3, l2: 1, l3: 5, l4: 2, s1: 1, s2: 2, dy: 1, et: 4 };
+
+/* Which plate of a set this storm uses. Storms in one round are dealt
+ * consecutive numbers, so no two of them wear the same picture. */
+export const castOf = (s) => (s.cast == null ? Math.floor((s.seed || 0) * 997) : s.cast);
+const plateOf = (set, cast) => SETS[set][(cast + OFFSET[set]) % SETS[set].length];
+
+/* The (up to) four plates to blend for a storm in this state: [index, weight]. */
+export function platesFor(s) {
+  const v = s.v, w = {}, add = (k, x) => { if (x > 0) w[k] = (w[k] || 0) + x; };
+  let i = 0; while (i < 3 && v > LEVELS[i + 1][1]) i++;
+  const t = smooth(LEVELS[i][1], LEVELS[i + 1][1], v), dry = clamp((0.48 - (s.m == null ? 0.6 : s.m)) / 0.28, 0, 1);
+  const felt = smooth(13, 29, (s.shear || 0) + dry * 7) * (1 - 0.7 * smooth(98, 132, v)), et = smooth(36, 45, Math.abs(s.lat || 0)) * 0.92;
+  const dying = smooth(0.3, 0.7, s.decay || 0) * (1 - smooth(48, 78, v));
+  for (const [k, x] of [[LEVELS[i][0], 1 - t], [LEVELS[i + 1][0], t]]) {
+    const y = x * (1 - et) * (1 - dying);
+    add(k, y * (1 - felt)); add(k === 'l0' || k === 'l1' ? 's1' : 's2', y * felt);
+  }
+  add('et', et * (1 - dying)); add('dy', dying);
+  // Keep the strongest four, fading the fourth out before a fifth could replace it.
+  const L = Object.entries(w).sort((a, b) => b[1] - a[1]), cut = L[4] ? L[4][1] : 0, c = castOf(s);
+  return L.slice(0, 4).map(([k, x]) => [plateOf(k, c), x - cut, k]);
+}
+
+/* The real storm whose clouds dominate the picture right now, e.g. "Hurricane Sam, 2021". */
+export function cloudsOf(s) {
+  const p = PLATES[platesFor(s).reduce((a, b) => (b[1] > a[1] ? b : a))[0]];
+  return `${p.kt < 34 ? 'Tropical Depression' : p.kt < 64 ? 'Tropical Storm' : 'Hurricane'} ${p.name}, ${p.on.slice(0, 4)}`;
+}
+
+/* s: { v kt, shear kt, dir (radians, the way the shear points, math convention),
+ *      lean (the same, smoothed over a day), m 0..1 core moisture, decay 0..1, lat,
+ *      seed, cast, size, ring 0..1 progress of an eyewall replacement (-1 if none), eye width x }  */
 export function stormLook(s) {
-  const v = s.v, V = clamp(v / 160, 0, 1.1), decay = s.decay || 0;
-  const shear = s.shear || 0;
-  const dry = clamp((0.48 - (s.m == null ? 0.6 : s.m)) / 0.28, 0, 1);              // a dried-out core loses its thunderstorms
-  const felt = clamp((shear - 9) / 30, 0, 1) * (1 - 0.45 * smooth(70, 140, v)) * (0.85 + 0.3 * dry);   // strong vortices resist tilt
-  const org = smooth(26, 82, v) * (1 - 0.35 * felt) * (1 - 0.5 * decay) * (1 - 0.25 * dry);
+  const v = s.v, V = clamp(v / 160, 0, 1.1), decay = s.decay || 0, shear = s.shear || 0;
+  const felt = clamp((shear - 9) / 30, 0, 1) * (1 - 0.45 * smooth(70, 140, v));
   const q = s.ring >= 0 ? s.ring : -1, turn = smooth(0.7, 1, q), eye = (s.eye || 1) * (1 + 0.65 * turn);
-  const eyeClear = smooth(70, 112, v) * (1 - 0.8 * felt) * (1 - decay) * (1 - 0.45 * smooth(0.25, 0.5, q) * (1 - turn));
-  const et = smooth(34, 46, Math.abs(s.lat || 0));
-  const lean = felt * mix(1.7, 0.75, smooth(40, 120, v));
+  const clear = smooth(74, 112, v) * (1 - 0.8 * felt) * (1 - decay) * (1 - 0.45 * smooth(0.25, 0.5, q) * (1 - turn));
+  const lean = s.lean == null ? s.dir || 0 : s.lean, size = s.size || 1;
+  const P = platesFor(s).map(([i, w, k]) => { const p = PLATES[i]; return { i, w, turn: k === 'et' ? 0 : lean - p.dir, scale: clamp(Math.sqrt(p.rc / 2.5), 0.78, 1.28), eye: p.eye }; });
   return {
-    A: [V, org, mix(0.44, 0.27, smooth(75, 150, v)) * eye, eyeClear],
-    B: [Math.cos(s.dir || 0) * lean, Math.sin(s.dir || 0) * lean, felt, s.life == null ? 1 : s.life],
-    R: [smooth(0.04, 0.3, q) * (1 - smooth(0.86, 1, q)), mix(1.45, 0.8, smooth(0, 1, q)), 1 - smooth(0.4, 0.8, q), 0],
-    D: [mix(1.25, 2.15, smooth(30, 115, v)) * (1 - 0.18 * felt) * (1 - 0.14 * dry), mix(0.75, 1.0, org) * (1 - 0.5 * decay) * (1 - 0.35 * dry), decay, et],
+    A: [V, clear, mix(0.24, 0.17, smooth(80, 150, v)) * eye, s.life == null ? 1 : s.life],
+    K: [s.clock || 0, mix(6.2, 7.4, smooth(40, 120, v)), size, s.seed || 0],
+    D: [decay, 0, 0, 0],
+    R: [smooth(0.04, 0.3, q) * (1 - smooth(0.86, 1, q)), mix(1.25, 0.62, smooth(0, 1, q)), 1 - smooth(0.4, 0.8, q), 0],
+    P,
   };
 }
 
 /* Visual rotation rate (rad/s of real time). True eyewall winds at time-lapse
  * speed would alias into a blur, so this is slowed to stay readable, but it
  * still rises with intensity. */
-export const spinRate = (v) => 0.22 + 0.85 * smooth(25, 140, v);
+export const spinRate = (v) => 0.12 + 0.42 * smooth(25, 140, v);

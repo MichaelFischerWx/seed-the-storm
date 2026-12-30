@@ -42,6 +42,12 @@ export const store = {
 export function toast(msg, ms = 2600) {
   const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), ms);
 }
+/* The caption at the foot of the map: a headline, one plain line, and the storm it is about. */
+export function cue(t, d, s) {
+  const f = $('#frame'); let c = $('.cue', f); if (!c) { c = document.createElement('div'); c.className = 'cue'; f.append(c); }
+  c.innerHTML = `${s ? `<span class="badge" style="--c:${STORM[s.i]}">${s.letter}</span>` : ''}<div><b>${esc(t)}</b>${d ? `<span>${esc(d)}</span>` : ''}</div>`;
+  c.classList.remove('on'); void c.offsetWidth; c.classList.add('on');
+}
 /* GA4 events; silent when gtag is absent (local previews). */
 export const track = (e, p) => { if (typeof window.gtag === 'function') window.gtag('event', e, p || {}); };
 
