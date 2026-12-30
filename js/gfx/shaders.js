@@ -141,7 +141,7 @@ vec4 cyclone(vec2 p0, int i, out float det){
   // copies half a cycle apart fade in and out so nothing ever winds up.
   float w = 1./(1. + pow(r/.85, 1.5)) + .035, x = max(0., r/re - 1.), near = exp(-x*x*.25);
   const float T = 1.7;
-  vec2 f = vec2(0.); float ww = 0.; det = 0.;
+  vec2 f = vec2(0.); float ww = 0., held = 0., all = 0.; det = 0.;
   for (int k = 0; k < 2; k++){
     float ph = fract(K.x/T + float(k)*.5), wt = smoothstep(.2, .8, 1. - abs(2.*ph - 1.)); if (wt < .004) continue;
     vec2 q = rot(-w*(ph - .5)*T) * p * (1. - .05*(ph - .5)*smoothstep(1., 4., r));
@@ -149,8 +149,10 @@ vec4 cyclone(vec2 p0, int i, out float det){
     for (int j = 0; j < 4; j++){
       float pw = uPw[i][j]; if (pw < .004) continue;
       float s = uPs[i][j], e = uPe[i][j], eye = e > 0. ? 1. + (clamp(e/(re*s), .5, 2.) - 1.)*near : 1.;
-      vec2 v = plate(rot(-uPa[i][j]) * q * s * eye, uPi[i][j], pxs*s*eye);
-      pw *= wt*(.30 + v.r); pw *= pw*pw; f += v*pw; ww += pw;                    // cloud by cloud the colder top wins; a plain average looks like fog
+      vec2 at = rot(-uPa[i][j]) * q * s * eye; float far = length(at); far = max(abs(at.x), abs(at.y))*pow(max(far, 1e-3)/8., .6)/max(far, 1e-3);
+      float within = 1. - smoothstep(.84, .985, far); all += pw*wt; held += pw*wt*within; if (within < .004) continue;   // the picture ends here
+      vec2 v = plate(at, uPi[i][j], pxs*s*eye);
+      pw *= within*wt*(.30 + v.r); pw *= pw*pw; f += v*pw; ww += pw;                    // cloud by cloud the colder top wins; a plain average looks like fog
     }
   }
   f /= max(ww, 1e-9);
@@ -162,14 +164,14 @@ vec4 cyclone(vec2 p0, int i, out float det){
   if (Q.x > .002){
     float an = atan(p.y, p.x), rq = r*(1. + .07*sin(an*2. - K.x*.5 + K.w*9.)) + (n1.r - .5)*.30 + (n2.r - .5)*.16, w1 = re*1.75;
     float patchy = mix(1., smoothstep(-.9, .5, sin(an + K.x*.35 + K.w*20.) + (n1.g - .5)*2.4), .6);   // rarely a full circle
-    float rt = (rq - Q.y)/.20, ring = exp(-rt*rt), gap = smoothstep(w1*1.15, w1*1.15 + .18, rq) * (1. - smoothstep(Q.y - .36, Q.y - .14, rq));
-    f.r += Q.x*(ring*.07*f.r - gap*patchy*(.13 + .20*(1. - n2.g))); f.g *= 1. - Q.x*gap*patchy*(.10 + .30*(1. - n2.g));
+    float rt = (rq - Q.y)/.20, ring = exp(-rt*rt), gap = smoothstep(w1*1.05, w1*1.05 + .26, rq) * (1. - smoothstep(Q.y - .42, Q.y - .10, rq));
+    f.r += Q.x*(ring*.07*f.r - gap*patchy*(.17 + .08*(1. - n1.g) + .05*(1. - n2.r))); f.g *= 1. - Q.x*gap*patchy*(.13 + .12*(1. - n1.g) + .08*(1. - n2.r));
   }
   // Land and cold water: tops warm, then the shield breaks into tatters.
   float tat = smoothstep(.30, .72, n1.r*.6 + n2.r*.4);
   f.r *= 1. - D.x*(.22 + .42*tat); f.g *= 1. - D.x*tat*.55;
   float rag = r + (n1.r - .5)*3.2 + (n1.g - .5)*1.2;
-  float W = (1. - smoothstep(K.y*.62, K.y*1.12, rag - 2.6*f.r)) * A.w;
+  float W = (1. - smoothstep(K.y*.62, K.y*1.12, rag - 2.6*f.r)) * A.w * smoothstep(0., .9, held/max(all, 1e-6));
   return vec4(clamp(f, 0., 1.), W, r);
 }
 
@@ -256,10 +258,51 @@ void main(){
   o = vec4(clamp(f.rg, 0., 1.), 1. - open, tex);
 }`;
 
+/* Side view only. How much sun each cloud column gets, worked out once per column so the
+ * eye can then look through them in depth: height, sqrt albedo, light on the top, shadow
+ * on whatever lies at sea level. */
+const COLUMN = `
+float opaque(float g){ float a = max(0., g - .085)/.915; return a*a; }
+/* Thin cloud lets warmth through from below, so infrared puts it lower than it is. */
+float topOf(vec4 c){ return min(1., c.r*mix(1.45, 1., smoothstep(.10, .60, opaque(c.g)))); }
+`;
+export const LIGHT = `#version 300 es
+#define TILT
+precision highp float; out vec4 o;
+${VIEW}${COLUMN}
+uniform sampler2D uCloud; uniform vec2 uCloudRes; uniform vec3 uSun;
+vec4 cl(vec3 g){ return texture(uCloud, clamp(toScreen(g), vec2(.5), uCloudRes - .5)/vec2(textureSize(uCloud, 0))); }
+void main(){
+  float r2; vec3 ro, rd; ray(gl_FragCoord.xy, ro, rd); vec3 g = toEarth(ro, rd, r2); if (r2 > 1.){ o = vec4(0., 0., 1., 0.); return; }
+  vec4 c = texelFetch(uCloud, ivec2(gl_FragCoord.xy), 0); float top = uTilt.w, mu = sqrt(max(1e-3, 1. - r2)), h0 = topOf(c), body = opaque(c.g);
+  vec3 ax = normalize(cross(vec3(0., 1., .3), g)), ay = cross(g, ax); float px = lean(g).z/uView.z/max(.35, mu);
+  float lit = 1., well = 0.;
+  if (c.g > .07){
+    vec2 slope = vec2(0.); float gAvg = 0., rim = 0.;
+    for (int k = 0; k < 3; k++){                                                // billows, towers and bands: about 3, 9 and 27 km
+      float d = max(k == 0 ? .00045 : k == 1 ? .0014 : .0042, px*(1. + float(k)*1.6));
+      vec4 e = cl(g + ax*d), w = cl(g - ax*d), n = cl(g + ay*d), z = cl(g - ay*d);
+      slope += vec2(topOf(w) - topOf(e), topOf(z) - topOf(n))*top/(2.*d)*(k == 0 ? .55 : k == 1 ? .50 : .45);
+      if (k == 1) gAvg = (e.g + w.g + n.g + z.g)*.25; if (k == 2) rim = (topOf(e) + topOf(w) + topOf(n) + topOf(z))*.25;
+    }
+    slope /= 1. + .55*length(slope);
+    vec3 n = normalize(g + ax*slope.x + ay*slope.y); float flat_ = max(.12, dot(g, uSun)), lam = (dot(n, uSun) + .25)/(flat_ + .25);   // light soaks into cloud, so it wraps round
+    lit = clamp(mix(1., lam, 1.05), .22, 1.35) * (1. + clamp((c.g - gAvg)*2.2, -.30, .20) + (c.a - .5)*.48*body);   // the satellite saw this texture: keep it
+    well = smoothstep(.02, .30, rim - h0);
+  }
+  float up = dot(g, uSun), climb = max(.10, up/sqrt(max(.05, 1. - up*up))), go = .0011, sh = 0., sea = 0.; vec3 to = normalize(uSun - g*up);
+  for (int i = 0; i < 8; i++){                                                  // walk toward the sun
+    vec4 q = cl(normalize(g + to*go)); float h = topOf(q)*top - go*climb - .5*go*go, soft = .0006 + go*.16, thick = smoothstep(.12, .62, opaque(q.g));
+    sh = max(sh, smoothstep(0., 1., (h - h0*top)/soft)*thick); sea = max(sea, smoothstep(0., 1., h/soft)*thick); go *= 1.62;
+  }
+  o = vec4(c.r, c.g, lit*(1. - .52*sh)*(1. - .55*well), sea);
+}`;
+
+/* ---- final view ------------------------------------------------------------ */
 export const SHADE = `#version 300 es
 precision highp float; precision highp sampler3D;
 out vec4 o;
-${VIEW}
+${VIEW}${COLUMN}
 uniform sampler2D uCloud, uDay, uGround, uNight, uCoast, uNoise, uMpi;
 uniform sampler3D uEnv, uAir;
 uniform vec4 uEnvT;
@@ -271,8 +314,6 @@ uniform vec4 uBolt;                                // lightning: where on the Ea
 #endif
 vec4 cl(vec2 f){ return texture(uCloud, clamp((f - uOrg)*uCloudScale + uCloudOrg, vec2(.5), uCloudRes - .5) / vec2(textureSize(uCloud, 0))); }
 
-/* Height to walk over. Broken or thin cloud has no solid top, so it lies lower. */
-float deck(vec4 c){ return c.r*smoothstep(.10, .62, c.g)*(1.25 - .25*c.r); }
 
 /* Enhanced infrared: grey for warm scenes, colour below -30 C (NHC-style). */
 vec3 irColor(float c){
@@ -376,29 +417,28 @@ void main(){
   col += vec3(.60,.62,.58)*(pow(half_, 34.)*.050 + pow(half_, 220.)*.075)*fres*mix(vec3(1.), vec3(1.30,.78,.40), uNightAmt*(1. - smoothstep(.05, .45, uSun.z)))*(1.-land);
 
   // --- clouds
-  float h1 = dpr*1.1, h2 = dpr*3.4;
 #ifdef TILT
-  // Follow the line of sight down from the tallest tops until it meets one.
-  float top = uTilt.w, b = dot(ro, rd), ta = -b - sqrt(max(0., b*b - dot(ro, ro) + (1. + top)*(1. + top))), tb = dot(g0 - ro, rd), t1 = ta, t2 = tb;
-  float least = (tb - ta)/64., last = ta;
-  for (int i = 0; i < 44; i++){                                                // big strides through clear air, small ones near a cloud
-    vec3 q = ro + rd*t1; float l = length(q), air = l - 1. - deck(cl(toScreen(q/l)))*top;
-    if (air < 0.){ t2 = t1; t1 = last; break; }
-    float t = t1 + max(least, air*.55); if (t > tb) break; last = t1; t1 = t;
+  // Look down through the cloud, front to back. Each stretch of the line of sight adds what the
+  // column there holds between two heights: a thick one is solid, a thin one a veil at its own level.
+  float top = uTilt.w, b = dot(ro, rd), ta = -b - sqrt(max(0., b*b - dot(ro, ro) + (1. + top)*(1. + top))), tb = dot(g0 - ro, rd);
+  float grain = fract(52.9829189*fract(dot(f, vec2(.06711056, .00583715)))), least = (tb - ta)/52., t = ta, a0 = top, T = 1., W = 0., lit = 0., tall = 0.; vec3 gc = vec3(0.);
+  for (int i = 0; i < 68; i++){
+    float t1 = min(t + least, tb); vec3 q = ro + rd*mix(t, t1, grain); float l = length(q); vec4 c = cl(toScreen(q/l));
+    float H = topOf(c)*top, clear_ = l - 1. - H*1.2 - .0004; if (clear_ > 0.) t1 = min(max(t1, t + clear_*.6), tb);   // stride over clear air
+    float a1 = length(ro + rd*t1) - 1., A = opaque(c.g), solid = smoothstep(.30, .92, A), th = max(H*mix(.22, 1., solid), 1e-5), rim = H + th*.12;
+    float held = clamp((rim - a1)/th, 0., 1.) - clamp((rim - a0)/th, 0., 1.);
+    float w = T*(1. - exp(log(max(1e-3, 1. - .985*A))*held*mix(1./max(.30, mu), 9., solid)));
+    lit += w*c.b*mix(.66, 1.02, smoothstep(0., .95, .5*(a0 + a1)/max(H, 1e-5))); tall += w*c.r; gc += w*q; W += w; T -= w;
+    if (T < .015 || t1 >= tb) break; t = t1; a0 = a1;
   }
-  if (t2 < tb) for (int i = 0; i < 5; i++){ float t = .5*(t1 + t2); vec3 q = ro + rd*t; float l = length(q); if (deck(cl(toScreen(q/l)))*top > l - 1.) t2 = t; else t1 = t; }
-  vec3 gc = normalize(ro + rd*t2); vec2 pw = vec2(1., 1./max(.4, mu))*lean(gc).z/R;
-  #define AT(q) cl(toScreen(gc + vec3((q)*pw, 0.)))
+  vec4 here = cl(toScreen(g0)), c = vec4(tall, 0., 0., 0.); float A = min(1., W*1.02), sh = here.a; lit = W > 1e-3 ? lit/W*.86 : 1.; gc = W > 1e-3 ? normalize(gc) : g0;
+  c.g = sqrt(A);
 #else
+  float h1 = max(dpr*1.1, .9/uCloudScale), h2 = max(dpr*3.4, 2.2/uCloudScale);   // never finer than the cloud field itself
   #define AT(q) cl(f + (q))
-#endif
   vec4 c = AT(vec2(0.));
   // relief: mostly the infrared cloud-top height, sharpened by the visible picture
-#ifdef TILT
-  #define TOP(q) ((q).r + .16*(q).g)
-#else
   #define TOP(q) ((q).r + .06*(q).g)
-#endif
   vec2 g1 = vec2(0.), g2 = vec2(0.);
   if (c.g > .07){
   g1 = vec2(TOP(AT(vec2(-h1,0.))) - TOP(AT(vec2(h1,0.))), TOP(AT(vec2(0.,-h1))) - TOP(AT(vec2(0.,h1))));
@@ -408,28 +448,10 @@ void main(){
   vec2 g = g1*.62 + g2*.40; g /= 1. + 3.*length(g);
   vec3 n = normalize(vec3(g*slope, 1.));
   float lam = dot(n, uSun)/max(.2, uSun.z);                                   // 1 on a flat top
-  float sh = 0.;
-#ifdef TILT
-  // Walk toward the sun: whatever stands above the ray casts its shadow here. Low sun, long shadows.
-  float up = dot(gc, uSun), climb = max(.09, up/sqrt(max(.05, 1. - up*up))), h0 = deck(c)*top, go = .0016; vec3 to = normalize(uSun - gc*up);
-  for (int i = 0; i < 7; i++){ sh = max(sh, (deck(cl(toScreen(normalize(gc + to*go))))*top - h0 - go*climb - .5*go*go)/(.0009 + go*.10)); go *= 1.68; }
-  sh = smoothstep(0., 1., sh);
-  // A hollow sees less of the sky, so eyes and gaps between towers are darker than the tops around them.
-  float well = 0.;
-  if (c.g > .07){
-  vec3 ax = normalize(cross(gc, vec3(0., 1., .3)))*.0056, ay = cross(gc, ax);
-  float rim = deck(cl(toScreen(gc + ax))) + deck(cl(toScreen(gc - ax))) + deck(cl(toScreen(gc + ay))) + deck(cl(toScreen(gc - ay)));
-  well = smoothstep(.03, .34, rim*.25 - deck(c)); }
-#else
-  float t0 = TOP(c); vec2 sd = normalize(uSun.xy)*dpr;
+  float sh = 0., t0 = TOP(c); vec2 sd = normalize(uSun.xy)*dpr;
   for (int i = 1; i <= 6; i++){ float d = float(i)*float(i)*.5 + 1.2; vec4 q = AT(sd*d); sh = max(sh, (TOP(q) - t0 - d*.017)*(1. - float(i)/8.)); }
   sh = smoothstep(.02, .30, sh);
-#endif
-  float A = max(0., c.g - .085)/.915; A *= A;
-#ifdef TILT
-  float lit = clamp(mix(1., lam, .50), .35, 1.2) * (1. - .50*sh) * (1. - .66*well) * .95;                // leave headroom so sunlit walls keep their shape
-#else
-  float lit = clamp(mix(1., lam, .50), .35, 1.2) * (1. - .34*sh);
+  float A = opaque(c.g), lit = clamp(mix(1., lam, .50), .35, 1.2) * (1. - .34*sh);
 #endif
   vec3 white = mix(vec3(.50,.58,.72), vec3(1.0,.985,.96), smoothstep(.45, 1.05, lit)) * lit;
   col *= 1. - .50*sh*(1. - A);
@@ -448,9 +470,9 @@ void main(){
 #ifdef TILT
   if (uBolt.w > 0.){                                                            // lit from inside, so the thickest cloud glows and the gaps stay dark
     float d = length(uRot*gc - uBolt.xyz)*DEG;
-    vis += vec3(.70,.80,1.)*uBolt.w*(exp(-d*d*9.)*1.1 + exp(-d*2.6)*.30)*smoothstep(.15, .55, c.r)*sqrt(A)*(.30 + .70*c.g)*uNightAmt;
+    vis += vec3(.70,.80,1.)*uBolt.w*(exp(-d*d*9.)*1.1 + exp(-d*2.6)*.30)*smoothstep(.15, .55, c.r)*A*(.30 + .70*c.g)*uNightAmt;
   }
-  float haze = mix(pow(1.-mu, 2.6)*.62, .92*(1. - exp(-.030/max(mu, .012))), smoothstep(0., .5, uTilt.y));   // the air you look through
+  float haze = mix(pow(1.-mu, 2.6)*.62, .92*(1. - exp(-.042/max(mu, .012))), smoothstep(0., .5, uTilt.y));   // the air you look through
   vis = mix(vis, mix(vec3(.16,.34,.62), vec3(.34,.52,.78), smoothstep(.2, .9, haze))*mix(.10, 1., sunUp), haze);
   vis += vec3(.95,.36,.12)*low*pow(smoothstep(.35, 1., haze), 2.)*.42;
 #else

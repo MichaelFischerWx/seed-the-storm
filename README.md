@@ -100,10 +100,11 @@ enlarged a little on phone-sized maps so they can be read.
 
 **The window seat.** The home screen, the reveal, the summary, the share cards and the Storm Lab's
 "From the side" view lean the camera over and look across the storm. The same shader is built a
-second time for this (`#define TILT`). Each line of sight walks down through the cloud tops until it
-meets one. Cloud heights come from the satellite temperatures and are **stretched 2.2 times**,
-because at true scale a hurricane is as thin as a coin. The sun stands low in the west: clouds cast
-real shadows across each other, hollows such as the eye see less of the sky, the water mirrors the
+second time for this (`#define TILT`). One pass works out how much sun every cloud column gets. Then
+each line of sight goes down through the cloud and adds up what it passes, so tall towers are solid,
+cirrus is a veil you can see through, and edges are soft. Cloud heights come from the satellite
+temperatures and are **stretched 1.5 times**, because at true scale a hurricane is as thin as a coin.
+The sun stands low in the west: clouds cast real shadows across each other, hollows such as the eye see less of the sky, the water mirrors the
 sun by the Fresnel law, and the horizon turns orange where the sun is setting. At dusk tall clouds
 now and then flicker with lightning; that part is decoration, and it is off for people who prefer
 reduced motion.
