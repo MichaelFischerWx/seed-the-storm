@@ -162,7 +162,8 @@ export class Stage {
     if (!(this._up >= 1)) { this._born = this._born || now; if (this.globe.painted || now - this._born > 4000) this._up = reducedMotion() ? 1 : Math.min(1, (this._up || 0) + dt / 700); v.fade = (this._up || 0) ** 2 * (3 - 2 * (this._up || 0)); }
     this._adapt(raw);                                  // before drawing: a resized canvas is an empty one
     const main = this.storms.map((s) => ({ ...s, size: Math.min(2.5, (s.size || 1) * boost) }));
-    this.globe.render({ x: 0, y: 0, w: this.w, h: this.h }, this.cam, { ...v, storms: main, time: this.time }); this.globe.blank = false; if (this.after) this.after(dt);
+    const cut = this.scene;                             // the Lab's cutaway takes over the picture once it has faded in
+    if (!cut || cut.mix < 1) this.globe.render({ x: 0, y: 0, w: this.w, h: this.h }, this.cam, { ...v, storms: main, time: this.time }); if (cut) cut.draw(dt); this.globe.blank = false; if (this.after) this.after(dt);
     for (const w of this.windows) {
       const r = w.el.getBoundingClientRect(); if (r.width < 8 || r.bottom < 0 || r.top > this.h) continue;
       const s = w.storm(); if (!s) continue;
@@ -171,7 +172,7 @@ export class Stage {
         { ...v, layer: 0, layerMix: 0, dim: 1, ir: w.ir != null ? w.ir : v.ir, storms: w.only ? [s] : this.storms, time: this.time, round: w.round || 0, quality: 0.85 });
     }
     this._drawn = true;
-    this._draw(dt); this._place();
+    this._draw(dt); if (cut) { cut.ink(this.ctx, dt); if (!cut.goal && cut.mix <= 0) this.scene = null; } this._place();
   }
 
   /* Now and then a tall cloud near the storm lights up from inside. Evening only, small and brief. */
@@ -267,7 +268,7 @@ export class Stage {
     // Badges stand clear of the cloud they name: further out as the storm fills more of the screen.
     const off = Math.max(badge * 0.72, Math.min(this.w < 900 ? 34 : 62, this.degPx * 2.1)); this.marksEl.style.setProperty('--d', `${off.toFixed(1)}px`);
     for (const m of this.marks) {
-      const p = this.px(m.lat, m.lon, m.up), out = p.z < 0.12 || p.x < f.x - 4 || p.x > f.x + f.w + 4 || p.y < f.y - 4 || p.y > f.y + f.h + 4;
+      const p = m.xy ? m.xy() || { x: -999, y: -999, z: 0 } : this.px(m.lat, m.lon, m.up), out = p.z < 0.12 || p.x < f.x - 4 || p.x > f.x + f.w + 4 || p.y < f.y - 4 || p.y > f.y + f.h + 4;
       m.el.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px)`;
       m.el.classList.toggle('off', out && !m.always);
       if (!m.name) continue;

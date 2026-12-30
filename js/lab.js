@@ -4,6 +4,7 @@ import { step, startMoisture, steadyState, wake, MS_KT, kt5 } from './sim/model.
 import { strength } from './sim/story.js';
 import { smooth } from './gfx/look.js';
 import { unlock } from './notes.js';
+import { Slice } from './gfx/slice.js';
 import { SUN, LOW_SUN, HEAD } from './stage.js';
 import { $, $$, el, icon, catColor, store, track, cue } from './ui/kit.js';
 
@@ -31,7 +32,7 @@ export class Lab {
     app.screen('lab');
     $('#bar').innerHTML = `<button class="icon-btn" id="quit" aria-label="Back to menu">${icon('back')}</button><div class="where"><b>Storm Lab</b></div>`;
     $('#quit').onclick = () => app.home();
-    $('#tools').innerHTML = `<div class="seg" role="radiogroup" aria-label="View"><button role="radio" data-l="sat">Satellite</button><button role="radio" data-l="ir">Infrared</button></div><button class="tog" id="side" aria-pressed="false" aria-label="From the side">${icon('side')}<span>From the side</span></button><button class="tog" id="parts" aria-pressed="false" aria-label="Name the parts">${icon('tag')}<span>Name the parts</span></button>`;
+    $('#tools').innerHTML = `<div class="seg" role="radiogroup" aria-label="View"><button role="radio" data-l="sat">Satellite</button><button role="radio" data-l="ir">Infrared</button><button role="radio" data-l="cut">Inside</button></div><button class="tog" id="side" aria-pressed="false" aria-label="From the side">${icon('side')}<span>From the side</span></button><button class="tog" id="parts" aria-pressed="false" aria-label="Name the parts">${icon('tag')}<span>Name the parts</span></button>`;
     const sl = (id, n, a, b, st, v, l, r) => `<label class="sl"><span><b>${n}</b><output id="o-${id}"></output></span><input id="s-${id}" type="range" min="${a}" max="${b}" step="${st}" value="${v}"><span class="ends"><em>${l}</em><em>${r}</em></span></label>`;
     $('#panel').innerHTML = `<div class="scroll"><div class="dial"><div class="kt"><b>32</b><small>kt</small></div><div class="ct"></div><div class="gauge wide"><i></i><u></u></div><p class="now" aria-live="off"></p></div>
       <div class="sls">${sl('sst', 'Water', 23, 31, 0.1, S.sst, 'cool', 'very warm')}${sl('shear', 'Wind shear', 0, 50, 1, S.shear, 'calm', 'hostile')}${sl('rh', 'Humidity', 15, 90, 1, S.rh, 'dry', 'moist')}${sl('fwd', 'Forward speed', 1, 25, 1, S.fwd, 'stalled', 'racing')}${sl('pos', 'Position', 0, 1, 0.01, 0, 'open Gulf', 'far inland')}</div>
@@ -42,19 +43,25 @@ export class Lab {
     const read = () => { S.sst = +$('#s-sst').value; S.shear = +$('#s-shear').value; S.rh = +$('#s-rh').value; S.fwd = +$('#s-fwd').value; S.pos = +$('#s-pos').value; $('#o-rh').textContent = `${S.rh}%`; $('#o-fwd').textContent = `${S.fwd} kt`; $('#o-sst').textContent = `${S.sst.toFixed(1)} °C`; $('#o-shear').textContent = `${S.shear} kt`; $('#o-pos').textContent = S.pos < 0.45 ? 'Over water' : S.pos < 0.6 ? 'At the coast' : 'Over land'; };
     $$('.sl input').forEach((i) => { i.oninput = read; }); read();
     stage.tracks = []; stage.windows = []; stage.setMarks([]); stage.wind = false; stage.drift = 0; stage.interactive = false; stage.setMode('sat'); stage.goal.night = 0; stage.goal.clouds = 0.6; stage.sizeBoost = 1;
-    const seg = () => $$('#tools [data-l]').forEach((b) => b.setAttribute('aria-checked', b.dataset.l === stage.mode)); seg();
-    $('#tools .seg').onclick = (e) => { const b = e.target.closest('[data-l]'); if (b) { stage.setMode(b.dataset.l); seg(); } };
+    let cut = false; const seg = () => { $$('#tools [data-l]').forEach((b) => b.setAttribute('aria-checked', b.dataset.l === (cut ? 'cut' : stage.mode))); $('#side').style.display = cut ? 'none' : ''; }; seg();
+    $('#tools .seg').onclick = (e) => { const b = e.target.closest('[data-l]'); if (!b) return; const was = cut; cut = b.dataset.l === 'cut'; if (!cut) stage.setMode(b.dataset.l); seg(); if (cut !== was) open(cut); };
     // name, degrees east and north of the center, weakest storm that shows it, label side, most shear it survives
     const PARTS = [['Eye', 0, 0, 98, '', 24], ['Eyewall', -0.34, 0.34, 88, 'lt', 27], ['Dense overcast', 0.8, 1.05, 45, ''], ['Rainband', 1.5, -1.75, 34, ''], ['Outflow cloud', -1.35, -1.6, 50, 'lt']];
     let parts = null, side = false;
     const look = (ms) => { const s = stage.storms[0], tall = stage.h > stage.w; stage.orbit = side; stage.sunGoal = side ? LOW_SUN : SUN; stage.fly({ lon: s.lon, lat: s.lat, ...(side ? { half: parts ? 2.6 : 3.6, tilt: 1.02, head: HEAD, turn: parts ? 0 : 0.05, fy: tall ? 0.05 : 0.08 } : { half: parts ? 3.3 : HALF }) }, ms); };
     $('#side').onclick = (e) => { side = !side; e.currentTarget.setAttribute('aria-pressed', side); look(1500); clearTimeout(this.tip); if (side) cue('Drag to fly around it', ''); this.tip = setTimeout(() => { if (document.body.dataset.screen === 'lab') $('.cue')?.classList.remove('on'); }, side ? 3600 : 0); };
-    $('#parts').onclick = (e) => { const on = !parts; e.currentTarget.setAttribute('aria-pressed', on); parts = on ? PARTS.map(([t, x, y, min, side, most = 99]) => ({ t, most, gx: x, gy: y, hx: x, hy: y, el: el(`<span class="part ${side}"><i></i><b>${t}</b></span>`), x, y, min, up: t === 'Rainband' ? 0.55 : 0.9, lat: 0, lon: 0 })) : null; stage.setMarks(parts || []); look(700); };
+    // Cut the storm open. The labels are on from the start here: this view is for reading.
+    const INSIDE = innerWidth < 900 ? [['in', 'Air flows in', ''], ['wall', 'Eyewall', ''], ['eye', 'Eye', 'lt'], ['out', 'Flows out', 'lt'], ['dry', 'Dry air', ''], ['warm', 'Warm water', ''], ['cold', 'Cold water', '']]
+      : [['in', 'Air flows in', ''], ['to', 'Wind toward you', 'lt ring here'], ['from', 'Wind away from you', 'ring'], ['wall', 'Eyewall: air shoots up', ''], ['eye', 'Eye: air sinks and warms', 'lt'], ['out', 'Flows out on top', 'lt'], ['band', 'Rainband', ''], ['dry', 'Dry air', ''], ['warm', 'Warm water: the fuel', ''], ['cold', 'Cold water stirred up', '']];
+    let inner = null, named = true;
+    const tags = () => { inner = cut && named ? INSIDE.map(([id, t, at]) => ({ id, at, up: 0, lat: 0, lon: 0, always: true, xy: () => stage.scene && stage.scene.part(id), el: el(`<span class="part cut ${at}"><i></i><b>${t}</b></span>`) })) : null; stage.setMarks(inner || parts || []); };
+    const open = (on) => { if (on) { stage.scene = stage.scene || new Slice(stage); stage.scene.goal = 1; clearTimeout(this.tip); cue('Height is stretched about ten times', ''); this.tip = setTimeout(() => { if (document.body.dataset.screen === 'lab') $('.cue')?.classList.remove('on'); }, 3600); } else if (stage.scene) stage.scene.goal = 0; $('#parts').setAttribute('aria-pressed', on ? named : !!parts); stage.orbit = side && !on; tags(); };
+    $('#parts').onclick = (e) => { if (cut) { named = !named; e.currentTarget.setAttribute('aria-pressed', named); return tags(); } const on = !parts; e.currentTarget.setAttribute('aria-pressed', on); parts = on ? PARTS.map(([t, x, y, min, side, most = 99]) => ({ t, most, gx: x, gy: y, hx: x, hy: y, el: el(`<span class="part ${side}"><i></i><b>${t}</b></span>`), x, y, min, up: t === 'Rainband' ? 0.55 : 0.9, lat: 0, lon: 0 })) : null; stage.setMarks(parts || []); look(700); };
     // Bands turn with the storm, so their labels look for a real one: just after a frame is drawn, find
     // the brightest streak near where the label sits, and move there if it is clearly better.
     const pr = document.createElement('canvas'), pc = pr.getContext('2d', { willReadFrequently: true }), N = 64; pr.width = pr.height = N; let since = 0;
     stage.after = (dt) => {
-      since += dt; if (!parts || since < 650 || stage.trip || stage.view.ir > 0.05) return; since = 0;
+      since += dt; if (!parts || cut || since < 650 || stage.trip || stage.view.ir > 0.05) return; since = 0;
       const st = stage.storms[0], k = 1 / Math.cos((st.lat * Math.PI) / 180), at = (x, y, up) => stage.px(st.lat + y, st.lon + x * k, up), sky = $('#sky'), z = sky.width / stage.w;
       const c = at(0, 0, 0.6), e = at(2.9, 0, 0.6), half = Math.hypot(e.x - c.x, e.y - c.y); if (!(half > 20)) return;
       pc.fillRect(0, 0, N, N); pc.drawImage(sky, (c.x - half) * z, (c.y - half) * z, 2 * half * z, 2 * half * z, 0, 0, N, N); const d = pc.getImageData(0, 0, N, N).data;
@@ -74,6 +81,7 @@ export class Lab {
       if (lf > 0.5) { if (!S.landAt) S.landAt = S.v; } else if (lf < 0.2) S.landAt = 0;
       const old = stage.storms[0]; stage.storms = [{ ...st, v: S.v, clock: old ? old.clock : 5 }];
       if (!stage.trip) { stage.cam.lat += (st.lat - stage.cam.lat) * (1 - Math.exp(-dt / 400)); stage.cam.lon = st.lon; }
+      if (stage.scene) { stage.scene.set({ v: S.v, shear: S.shear, rh: S.rh, sst: S.sst, land: lf, cool: Math.max(0, Math.min(1, (1 - wake(S.v, e)) * 1.25)) }, dt); if (inner) inner.forEach((q) => { const p = stage.scene.part(q.id), f = stage.frame; q.el.classList.toggle('gone', !p); if (!p) return; const n = (q.w = q.w || $('b', q.el).offsetWidth) + 22; q.el.classList.toggle('lt', q.at.startsWith('lt') ? p.x - n > f.x : p.x + n > f.x + f.w); }); }
       if (parts) parts.forEach((q) => { const k = 1 - Math.exp(-dt / 260); q.x += (q.gx - q.x) * k; q.y += (q.gy - q.y) * k; q.lat = st.lat + q.y; q.lon = st.lon + q.x / Math.cos((st.lat * Math.PI) / 180); q.el.classList.toggle('gone', S.v < q.min || S.shear > q.most || st.decay > 0.5); });
       const goal = lf > 0.5 ? 15 : steadyState(e), v = kt5(S.v);
       if (this._v !== v) { this._v = v; kt.textContent = v; ct.textContent = strength(S.v); bar.style.background = catColor(S.v); }

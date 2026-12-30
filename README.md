@@ -23,7 +23,8 @@ Play it at <https://michaelfischerwx.github.io/seed-the-storm/>.
 Ways to play: a **daily** forecast (3 rounds, the same for everyone, new at 00 UTC), a
 **season** in the Atlantic, East Pacific, West Pacific or North Indian (6 rounds), or a
 **world tour**. The **Storm Lab** is one storm, five sliders and six experiments,
-for learning what matters before you play. **Field notes** are short lessons that unlock when you see the
+for learning what matters before you play. Its **Inside** view cuts the storm open and shows
+the air flowing in along the sea, up the eyewall and out at the top. **Field notes** are short lessons that unlock when you see the
 thing happen.
 
 | Scoring | Points |
@@ -58,6 +59,7 @@ It needs WebGL 2 and `DecompressionStream`: Chrome or Edge 80+, Firefox 113+, Sa
 | `js/gfx/look.js` | Turns intensity, shear, core moisture and decay into a storm's appearance |
 | `js/gfx/plates.js` | List of the real satellite scenes, written by `migrate/build_clouds.py` |
 | `js/gfx/globe.js` | WebGL plumbing: textures, passes, viewports, snapshots |
+| `js/gfx/slice.js` | The Storm Lab's cutaway: a storm sliced through the middle, with moving air |
 | `js/ui/portrait.js` | Small still pictures of storms for the summary and field notes |
 | `js/sim/era5.js` | Loads and samples the data pack |
 | `js/sim/model.js` | Track and intensity model |
@@ -104,10 +106,18 @@ second time for this (`#define TILT`). One pass works out how much sun every clo
 each line of sight goes down through the cloud and adds up what it passes, so tall towers are solid,
 cirrus is a veil you can see through, and edges are soft. Cloud heights come from the satellite
 temperatures and are **stretched 1.5 times**, because at true scale a hurricane is as thin as a coin.
-The sun stands low in the west: clouds cast real shadows across each other, hollows such as the eye see less of the sky, the water mirrors the
-sun by the Fresnel law, and the horizon turns orange where the sun is setting. At dusk tall clouds
+The sun stands low in the west: clouds cast real shadows across each other, hollows such as the eye
+see less of the sky, the water mirrors the sun by the Fresnel law, and the horizon turns orange
+where the sun is setting. At dusk tall clouds
 now and then flicker with lightning; that part is decoration, and it is off for people who prefer
 reduced motion.
+
+**The cutaway.** "Inside" in the Storm Lab is a diagram, not a simulation, and it is the one place
+where the clouds are not satellite pictures. The shapes follow what is known of real storms: an
+eyewall that leans outward and tightens as the storm strengthens, a cloud shield near 12 to 15 km,
+rainbands, sinking air in the eye, and with shear a tilted core that loses its cloud on the upshear
+side. The Lab's wind, shear, humidity, sea temperature, forward speed and position drive it live.
+Air is stretched about ten times in height, and the sea much more. Parcel speeds are for show.
 
 ## Physics
 
