@@ -163,9 +163,9 @@ vec4 cyclone(vec2 p0, int i, out float det){
       float pw = uPw[i][j]; if (pw < .004) continue;
       float s = uPs[i][j], e = uPe[i][j], eye = e > 0. ? 1. + (clamp(e/(re*s), .5, 2.) - 1.)*near : 1.;
       vec2 at = rot(-uPa[i][j]) * q * s * eye; float far = length(at); far = max(abs(at.x), abs(at.y))*pow(max(far, 1e-3)/8., .6)/max(far, 1e-3);
-      float within = (1. - smoothstep(.88, .985, far))*(1. - smoothstep(.72, .96, far + (n1.r - .5)*.42 + (z2.g - .5)*.30)); all += pw*wt; held += pw*wt*within; if (within < .004) continue;   // the picture ends here, along a ragged line
+      float within = (1. - smoothstep(.88, .985, far))*(1. - smoothstep(.74, 1.02, far + (n1.r - .5)*.46 + (bend)*.30)); all += pw*wt; held += pw*wt*within; if (within < .004) continue;   // the picture ends here, along a ragged line
       vec2 v = plate(at, uPi[i][j], pxs*s*eye);
-      pw *= within*wt*(.30 + v.r); pw *= pw*pw; f += v*pw; ww += pw;                    // cloud by cloud the colder top wins; a plain average looks like fog
+      float c = within*wt*(.30 + v.r); pw = pow(pw, 1.4)*c*c*c; f += v*pw; ww += pw;                    // cloud by cloud the colder top wins; a plain average looks like fog
     }
   }
   f /= max(ww, 1e-9);
