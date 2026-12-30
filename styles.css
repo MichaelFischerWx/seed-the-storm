@@ -118,6 +118,7 @@ input[type=range]::-moz-range-thumb { width: 21px; height: 21px; border-radius: 
 /* reveal: the winner fills the screen, its name set low and left like a film title */
 [data-screen=reveal] #shell { grid-template: 'bar' auto 'frame' minmax(0, 1fr) / minmax(0, 1fr); } [data-screen=reveal] #tools { display: none; }
 [data-screen=reveal] #panel { grid-area: frame; align-self: end; justify-self: start; background: none; padding: 0 0 clamp(20px, 5vh, 56px) clamp(6px, 4vw, 64px); gap: 6px; overflow: visible; text-shadow: 0 0 6px #050f19cc, 0 0 28px #050f19; pointer-events: none; }
+[data-screen=reveal] #shell::before { content: ''; position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse 60% 66% at 0% 100%, #050f19cc, #050f1996 45%, #050f1900 100%); animation: shade 1.2s .1s both; }
 [data-screen=reveal] #panel > * { animation: rise .7s cubic-bezier(.2, .8, .3, 1) both; } [data-screen=reveal] h2 { animation-delay: .15s !important; font-size: clamp(52px, 9vw, 116px); font-weight: 800; font-stretch: 116%; letter-spacing: -.03em; line-height: .95; } [data-screen=reveal] .kt { animation-delay: .35s !important; } [data-screen=reveal] .ct { animation-delay: .35s !important; font-size: clamp(18px, 2vw, 24px); font-weight: 580; color: #fff; }
 [data-screen=reveal] .kt b { font-size: clamp(44px, 6vw, 76px); } [data-screen=reveal] .kt small { font-size: 24px; color: #fff; } [data-screen=reveal] .who { font-size: 17px; font-weight: 600; }
 @keyframes rise { from { opacity: 0; transform: translateY(18px); } }

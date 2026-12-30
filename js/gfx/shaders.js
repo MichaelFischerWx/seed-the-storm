@@ -427,13 +427,16 @@ void main(){
 #endif
   float A = max(0., c.g - .085)/.915; A *= A;
 #ifdef TILT
-  float lit = clamp(mix(1., lam, .50), .35, 1.2) * (1. - .50*sh) * (1. - .66*well) * .87;                // leave headroom so sunlit walls keep their shape
+  float lit = clamp(mix(1., lam, .50), .35, 1.2) * (1. - .50*sh) * (1. - .66*well) * .95;                // leave headroom so sunlit walls keep their shape
 #else
   float lit = clamp(mix(1., lam, .50), .35, 1.2) * (1. - .34*sh);
 #endif
   vec3 white = mix(vec3(.50,.58,.72), vec3(1.0,.985,.96), smoothstep(.45, 1.05, lit)) * lit;
   col *= 1. - .50*sh*(1. - A);
   vec3 vis = mix(col, white*.97, clamp(A*1.03, 0., 1.));
+#ifdef TILT
+  vis *= (1. + .55*vis)/(1. + .62*vis*vis);                                   // a photographer's curve: bright tops, deep sea
+#endif
   float body = smoothstep(.05, .7, A);
   // day side, haze and limb darkening
   float sunUp = smoothstep(-.12, .40, dot(g0, uSun));
