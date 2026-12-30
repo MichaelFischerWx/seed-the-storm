@@ -125,7 +125,10 @@ const vent = (e) => VENT * dryness(e) / (1 - RH_REF) * Math.hypot(e.shear / MS_K
  * the ocean's push (Tang and Emanuel 2012). Below about 0.1 is friendly. */
 export const ventilation = (e) => vent(e) / Math.max(5, (e.mpi / MS_KT) * PI_SCALE);
 /* How much of the ocean's heat survives the storm's own stirring (0.13..1). */
-function oceanFactor(v, vp, e) { return e.noWake ? 1 : 1 - 0.87 * Math.exp(-0.01 * Math.pow(Math.max(0.5, e.gm), -0.4) * e.hm * e.ut * vp / Math.max(v, 3)); }
+function oceanFactor(v, vp, e) {
+  const a = 1 - 0.87 * Math.exp(-0.01 * Math.pow(Math.max(0.5, e.gm), -0.4) * e.hm * e.ut * vp / Math.max(v, 3));
+  return e.noWake ? Math.max(0.85, a) : a;                   // the limits were scaled with ordinary ocean cooling already in them, so taking all of it away would count it twice
+}
 export const wake = (kt, e) => oceanFactor(kt / MS_KT, (e.mpi / MS_KT) * PI_SCALE, e);
 
 function tendency(v, m, e, chiS) {
