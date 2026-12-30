@@ -111,7 +111,7 @@ vec4 cyclone(vec2 p0, int i, out float det){
   // Turn fast at the core and slower outside, then drift out with the cirrus. Two
   // copies half a cycle apart fade in and out so nothing ever winds up.
   float w = 1./(1. + pow(r/.85, 1.5)) + .035, x = max(0., r/re - 1.), near = exp(-x*x*.25);
-  const float T = 1.15;
+  const float T = 1.7;
   vec2 f = vec2(0.); float ww = 0.; det = 0.;
   for (int k = 0; k < 2; k++){
     float ph = fract(K.x/T + float(k)*.5), wt = smoothstep(.2, .8, 1. - abs(2.*ph - 1.)); if (wt < .004) continue;

@@ -10,6 +10,7 @@ import { scoreRound, rankFor, maxScore, dailyRounds, todayUTC, yesterday, RECON,
 import { unlock, earned, noteCard } from './notes.js';
 import * as board from './leaderboard.js';
 import { shareGame, shareStorm } from './share.js';
+import { portrait } from './ui/portrait.js';
 import { $, $$, el, esc, icon, STORM, CAT, catChip, catColor, shearColor, airColor, heatColor, gradient, shearWord, airWord, compass, store, toast, cue, track, plural } from './ui/kit.js';
 
 const CALLS = ['TS', '1', '2', '3', '4', '5'];
@@ -217,7 +218,7 @@ export class Game {
   async debrief() {
     const { app, stage, R } = this, { storms, F, basin, env } = R, S = scoreRound(storms, this.pick, this.call, this.useDouble), w = storms[S.winner], mine = storms[this.pick];
     if (this.useDouble) this.double = false;
-    this.score += S.total; this.rows[this.i] = { hit: S.hit, total: S.total, basin: basin.key, month: env.month, year: env.year, name: mine.name, letter: mine.letter, mine: S.mine, best: S.best, winner: w.name, call: this.call, off: S.off, double: S.double, near: !S.hit && S.pts >= 40 };
+    this.score += S.total; this.rows[this.i] = { hit: S.hit, total: S.total, basin: basin.key, month: env.month, year: env.year, name: mine.name, letter: mine.letter, mine: S.mine, best: S.best, winner: w.name, call: this.call, off: S.off, double: S.double, art: { seed: w.look, cast: w.cast, size: w.size, shear: Math.round(w.track[w.peakHr].shear) }, near: !S.hit && S.pts >= 40 };
     this.top = !this.top || S.best > kt5(this.top.s.peakV) ? { s: w, R } : this.top;
     const fresh = unlock(earned(storms, F, env), 2); this.notes.push(...fresh.map((n) => n.id));
     app.screen('debrief'); this.bar();
@@ -332,7 +333,7 @@ export function summary(app, D) {
   $('#panel').innerHTML = `<div class="scroll"><p class="sub">${D.label}${D.mode === 'daily' ? `, ${+D.date.slice(8)} ${MONTHS[+D.date.slice(5, 7)]}` : ''}${D.practice ? ' (practice)' : ''}</p>
     <h2 tabindex="-1">${D.title}</h2><div class="big"><b>${D.score}</b><span>of ${maxScore(n)} points</span></div>
     <p class="line">You picked the strongest storm in ${hits} of ${n} rounds${D.bonus ? `, and saved ${plural(D.bonus / RECON_PTS, 'recon flight')} for ${D.bonus} bonus points` : ''}.${D.isBest ? ' That is a new personal best.' : D.practice || D.best <= D.score ? '' : ` Your best is ${D.best}.`}${D.mode === 'daily' && !D.practice && streak > 1 ? ` You are on a ${streak}-day streak.` : ''}</p>
-    <ol class="rows">${D.rows.map((r) => `<li class="${r.hit ? 'hit' : r.near ? 'near' : 'miss'}"><span class="dot">${icon(r.hit ? 'check' : r.near ? 'aim' : 'close')}</span><span><b>${MONTHS[r.month]} ${r.year}</b><small>${BASINS[r.basin].name}. ${r.hit ? `${esc(r.name)}, ${r.mine} kt` : `${esc(r.name)} made ${r.mine} kt, ${esc(r.winner)} made ${r.best}`}</small></span><span class="p">${r.double ? '<em>×2</em> ' : ''}${r.total}</span></li>`).join('')}</ol>
+    <ol class="rows">${D.rows.map((r) => `<li class="${r.hit ? 'hit' : r.near ? 'near' : 'miss'}"><span class="pic">${r.art ? portrait(stage, `${r.year}-${r.month}-${r.art.seed}`, { ...r.art, v: r.best }, 8.4) : ''}<span class="dot">${icon(r.hit ? 'check' : r.near ? 'aim' : 'close')}</span></span><span><b>${MONTHS[r.month]} ${r.year}</b><small>${BASINS[r.basin].name}. ${r.hit ? `${esc(r.name)}, ${r.mine} kt` : `${esc(r.name)} made ${r.mine} kt, ${esc(r.winner)} made ${r.best}`}</small></span><span class="p">${r.double ? '<em>×2</em> ' : ''}${r.total}</span></li>`).join('')}</ol>
     <div id="ranks"></div></div>
     <div class="go"><button class="btn sg">${icon('share')}Share</button><button class="btn primary hm">${D.mode === 'daily' ? 'Done' : 'Play again'}</button></div>`;
   $('.sg').onclick = () => shareGame(stage, D); $('.hm').onclick = () => (D.mode === 'daily' ? app.home() : app.play(Game.season(app, D.game.basin)));

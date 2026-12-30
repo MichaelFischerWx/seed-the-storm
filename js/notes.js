@@ -1,4 +1,5 @@
 /* notes.js — field notes: short lessons earned by seeing the thing happen. */
+import { portrait } from './ui/portrait.js';
 import { store, modal, esc, icon, track, $$ } from './ui/kit.js';
 
 /* look: how to pose the storm for the note's picture. */
@@ -63,20 +64,7 @@ export function earned(storms, F, env) {
   return ids;
 }
 
-const art = new Map();
-async function picture(stage, n) {
-  if (!art.has(n.id)) {
-    const lat = n.look.lat || 21, lon = -48, pose = { lat, lon, dir: 0.2, clock: 9 + n.id.length * 2.3, seed: (n.id.charCodeAt(0) % 10) / 10, cast: NOTES.indexOf(n) * 3, ...n.look }; await stage.globe.ready([pose]);
-    art.set(n.id, stage.globe.snapshot(320, 180, { lon, lat, R: 180 / 9.6 * 57.3, x: 160, y: 90 }, { storms: [pose], clouds: 0.8, time: 12, day: 0 }, 1.5).toDataURL('image/jpeg', 0.82));
-  }
-  return art.get(n.id);
-}
-/* Pictures need their cloud plates and a moment of GPU time, so they arrive one by one after the cards. */
-let line = Promise.resolve();
-const frame = (stage, n) => {
-  line = line.then(() => picture(stage, n)).then((u) => { document.querySelectorAll(`img[data-art="${n.id}"]`).forEach((e) => { e.src = u; e.classList.add('in'); }); return new Promise((r) => setTimeout(r, 30)); }).catch(() => {});
-  return `<img data-art="${n.id}" alt="" width="320" height="180">`;
-};
+const frame = (stage, n) => portrait(stage, n.id, { clock: 9 + n.id.length * 2.3, seed: (n.id.charCodeAt(0) % 10) / 10, cast: NOTES.indexOf(n) * 3, ...n.look });
 export function noteCard(stage, n, fresh) { return `<article class="note ${fresh ? 'fresh' : ''}">${frame(stage, n)}<div><h3>${esc(n.t)}</h3><p>${esc(n.b)}</p></div></article>`; }
 export function openNotes(stage) {
   const h = have();
