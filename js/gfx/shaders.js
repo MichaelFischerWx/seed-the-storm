@@ -471,7 +471,7 @@ void main(){
 
   // --- data layers
   if (uLayer > .5 && uLayerMix > .001){
-    float band = smoothstep(-.6, 1.2, ll.y)*(1.-smoothstep(58.5, 60., ll.y));
+    float band = smoothstep(-.2, 3.5, ll.y)*(1.-smoothstep(58.5, 60., ll.y));
     vec3 lc; float a = .78, val;
     if (uLayer < 1.5){
       val = length(air(ll, uEnvT.x).xy)*1.94384;
@@ -488,8 +488,11 @@ void main(){
     vec3 mixd = lc*(.62 + .55*lum) ;
     col = mix(col, mix(under, mixd, a), uLayerMix*band);
     col = mix(col, mix(vec3(.07,.09,.12), vec3(.16,.18,.20), dot(day, vec3(1.)))+lum*.22, uLayerMix*land*(uLayer > 1.5 && uLayer < 2.5 ? .88 : .55));
+    // Past the equator (and 60 N) there is no weather on file: quieter, and hatched, so it reads as unknown.
+    float diag = eq.x*360. + ll.y, hw = fwidth(diag), hatch = 1.-smoothstep(.5*dpr, 1.5*dpr, abs(fract(diag/max(1.1, hw*9.))-.5)*max(1.1, hw*9.)/max(hw, 1e-5));
+    vec3 quiet = vec3(dot(col, vec3(.3,.5,.2)))*.62 + vec3(.012,.03,.05); col = mix(col, quiet + hatch*.055*smoothstep(.25, .6, mu), uLayerMix*(1.-band)*.9);
     float shore = 1.-smoothstep(.3, 1.5, abs(cpx)/dpr);
-    col = mix(col, vec3(.94,.97,1.), shore*uLayerMix*.65);
+    col = mix(col, vec3(.94,.97,1.), shore*uLayerMix*mix(.3, .65, band));
   }
   if (uGrid > 0.){
     vec2 g = abs(fract(ll/10. - .5) - .5)*10.*R/DEG; g.x *= max(.1, cos(ll.y/DEG));

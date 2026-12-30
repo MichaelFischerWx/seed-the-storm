@@ -13,7 +13,7 @@ import { shareGame, shareStorm } from './share.js';
 import { portrait } from './ui/portrait.js';
 import { $, $$, el, esc, icon, STORM, CAT, catChip, catColor, shearColor, airColor, heatColor, gradient, shearWord, airWord, compass, store, toast, cue, track, plural } from './ui/kit.js';
 
-const CALLS = ['TS', '1', '2', '3', '4', '5'];
+const CALLS = ['TS', '1', '2', '3', '4', '5'], CALL_SHORT = (c) => (c > 1 ? `Cat\u00a0${c - 1}` : c ? 'TS' : 'TD');
 const LAYERS = [['sat', 'Satellite'], ['ir', 'Infrared', 'IR'], ['shear', 'Shear'], ['air', 'Humidity'], ['ocean', 'Ocean']];
 const kts = (v) => `${kt5(v)}<small> kt</small>`;
 
@@ -128,13 +128,13 @@ export class Game {
     app.screen('brief'); this.bar(); this.pick = -1; this.call = 0; this.useDouble = false; this.dayTo = 0; this.flown = this.flown && this.flown.i === this.i ? this.flown : { i: this.i, set: new Set() };
     const now = storms.map((s) => ({ p: s.track[2], h: headingAt(env, env.start, s.seed.lat, s.seed.lon, storms.filter((q) => q !== s).map((q) => ({ ...q.seed, v: 35 }))) }));
     $('#panel').classList.remove('open'); $('#panel').innerHTML = `
-      <button class="grab" aria-label="Show more of the map"></button><div class="head"><h2>Which storm will grow the strongest?</h2><p class="sub"><span id="stamp"></span>. <span class="lg">Real weather, invented storms. </span>The race runs up to 15 days.</p></div>
-      <div class="storms" role="radiogroup" aria-label="Pick a storm"><div class="cols" aria-hidden="true"><span></span><span>Shear</span><span>Humidity</span><span>Ocean limit</span><span>Moving</span></div>
+      <button class="grab" aria-label="Show more of the map"></button><div class="head"><h2>Which storm will grow the strongest?</h2><p class="sub"><span id="stamp"></span>. Low shear, moist air and a high ocean limit help storms grow.</p></div>
+      <div class="storms" role="radiogroup" aria-label="Pick a storm"><div class="cols" aria-hidden="true"><span></span><span>Shear<small>kt</small></span><span>Humidity<small>%</small></span><span>Ocean limit<small>kt</small></span><span>Moving<small>kt</small></span></div>
         ${storms.map((s, i) => `<button role="radio" aria-checked="false" class="storm" data-i="${i}" style="--c:${STORM[i]}"><span class="who"><span class="badge">${s.letter}</span><b>${esc(s.name)}</b></span>
-          <span class="m"><i style="background:${shearColor(now[i].p.shear)}"></i>${Math.round(now[i].p.shear)} kt</span><span class="m"><i style="background:${airColor(now[i].p.rh)}"></i>${Math.round(now[i].p.rh)}%</span><span class="m"><i style="background:${heatColor(now[i].p.mpi)}"></i>${Math.round(now[i].p.mpi / 5) * 5} kt</span><span class="m">${compass(now[i].h.dir)} ${Math.round(now[i].h.kt)} kt</span></button>`).join('')}</div>
+          <span class="m"><i style="background:${shearColor(now[i].p.shear)}"></i>${Math.round(now[i].p.shear)}</span><span class="m"><i style="background:${airColor(now[i].p.rh)}"></i>${Math.round(now[i].p.rh)}</span><span class="m"><i style="background:${heatColor(now[i].p.mpi)}"></i>${Math.round(now[i].p.mpi / 5) * 5}</span><span class="m">${compass(now[i].h.dir)} ${Math.round(now[i].h.kt)}</span></button>`).join('')}</div>
       <p class="tap"></p>
       <button class="btn recon" disabled>${icon('plane')}<span></span></button>
-      <fieldset class="call" disabled><legend>How strong will it get?</legend><div role="radiogroup" aria-label="Peak category">${CALLS.map((c, k) => `<button role="radio" aria-checked="false" data-c="${k + 1}" style="--k:${CAT[k + 1]}">${c}</button>`).join('')}</div></fieldset>
+      <fieldset class="call" disabled><legend><span>How strong will it get?</span><small>50 points</small></legend><div role="radiogroup" aria-label="Peak category">${CALLS.map((c, k) => `<button role="radio" aria-checked="false" data-c="${k + 1}" style="--k:${CAT[k + 1]}">${c}</button>`).join('')}</div></fieldset>
       <div class="go">${this.double ? `<button class="tog dbl" aria-pressed="false" title="Double this round's points. One use per game.">${icon('star')}<span>Double points</span></button>` : ''}<button class="btn primary lock" disabled>Pick a storm</button></div>`;
     this.stamp(R.date); this.tools({ outlook: true });
     stage.storms = this.poses(0); this.marks(); stage.interactive = true; app.settle();
@@ -144,8 +144,8 @@ export class Game {
       const s = storms[this.pick], left = this.recon, done = s && this.flown.set.has(this.pick);
       $$('.storm').forEach((b, i) => b.setAttribute('aria-checked', i === this.pick)); this.mk.forEach((m, i) => m.el.classList.toggle('on', i === this.pick));
       $$('[data-c]').forEach((b) => b.setAttribute('aria-checked', +b.dataset.c === this.call));
-      const rb = $('.recon'); rb.disabled = !s || done || !left; $('span', rb).textContent = !s ? `Recon flights: ${left} left this game` : done ? `Recon shows ${s.name}'s next 5 days` : left ? `Fly recon: see ${s.name}'s next 5 days (${left} left)` : 'No recon flights left';
-      $('.call').disabled = !s; $('.call legend').textContent = s ? `How strong will ${s.name} get?` : 'How strong will it get?';
+      const rb = $('.recon'); rb.disabled = !s || done || !left; $('span', rb).textContent = !s ? `${left} recon flight${left === 1 ? '' : 's'}, or ${RECON_PTS} points${left === 1 ? '' : ' each'}` : done ? `Recon shows ${s.name}’s next 5 days` : left ? `See ${s.name}’s next 5 days (${left} recon flight${left > 1 ? 's' : ''} left)` : 'No recon flights left';
+      $('.call').disabled = !s; $('.call legend span').textContent = s ? `How strong will ${s.name} get?` : 'How strong will it get?';
       $('.tap').textContent = s ? `Tap ${s.name} again to finish your forecast.` : 'Check the map layers, then tap a storm.';
       const lb = $('.lock'); lb.disabled = !s || !this.call; lb.textContent = !s ? 'Pick a storm' : !this.call ? 'Call its peak' : 'Lock in forecast';
       stage.tracks = [...this.flown.set].map((i) => ({ pts: storms[i].track, upto: 120, color: STORM[i], width: 3, ticks: true, labels: true }));
@@ -170,17 +170,17 @@ export class Game {
     const life = Math.max(...storms.map((s) => s.track.length - 1)), lastPeak = Math.max(...storms.map((s) => s.peakHr));
     const end = Math.min(RACE_DAYS * 24, Math.max(lastPeak + 30, Math.min(life + 6, lastPeak + 96)));
     $('#panel').innerHTML = `<div class="lanes n${storms.length}">${storms.map((s, i) => `<div class="lane ${i === this.pick && !solo ? 'mine' : ''}" data-i="${i}" style="--c:${STORM[s.i]}"><div class="win"></div>
-        <div class="cap"><div class="who"><span class="badge">${s.letter}</span><b>${esc(s.name)}</b>${i === this.pick && !solo ? '<em>Your pick</em>' : ''}</div><div class="kt"><b></b><small>kt</small></div><div class="ct"></div>
+        <div class="cap"><div class="who"><span class="badge">${s.letter}</span><b>${esc(s.name)}</b>${i === this.pick && !solo ? `<em>You: ${CALL_SHORT(this.call)}</em>` : ''}</div><div class="kt"><b></b><small>kt</small><span class="top"></span></div><div class="ct"></div>
         <div class="gauge"><i></i><u></u>${i === this.pick && this.call ? `<q style="left:${callPos(this.call)}%" title="Your call"></q>` : ''}</div></div></div>`).join('')}</div>`;
-    this.tools(); $('#tools').insertAdjacentHTML('beforeend', `<div class="time"><div><b id="day">Day 0</b><span id="stamp"></span></div><button class="icon-btn" id="pp" aria-label="Pause">${icon('pause')}</button><button class="icon-btn txt" id="spd" aria-label="Playback speed">1×</button><button class="icon-btn" id="skip" aria-label="Skip to the result">${icon('skip')}</button></div>`);
+    this.tools(); $('#tools').insertAdjacentHTML('beforeend', `<div class="time"><div><b id="day">Day 0</b><span id="stamp"></span></div><button class="icon-btn lay" id="lay" aria-label="Map layers" aria-expanded="false">${icon('layers')}</button><button class="icon-btn" id="pp" aria-label="Pause">${icon('pause')}</button><button class="icon-btn txt" id="spd" aria-label="Playback speed">1×</button><button class="icon-btn" id="skip" aria-label="Skip to the result">${icon('skip')}</button></div>`);
     this.marks(); app.settle();
     let hr = 0, play = true, speed = 1, slow = 0, slowed = 0, hold = 0, finished = false; const seen = new Set(), ev = storms.flatMap((s, i) => events(s, basin.term).map((e) => ({ ...e, i }))).sort((a, b) => a.hr - b.hr).filter((e, k, all) => !e.pair || all.findIndex((q) => q.pair === e.pair) === k);
-    const lanes = $$('.lane'), refs = lanes.map((l) => ({ kt: $('.kt b', l), ct: $('.ct', l), bar: $('.gauge i', l), pk: $('.gauge u', l), l }));
+    const lanes = $$('.lane'), refs = lanes.map((l) => ({ kt: $('.kt b', l), ct: $('.ct', l), bar: $('.gauge i', l), pk: $('.gauge u', l), top: $('.top', l), l }));
     stage.windows = lanes.map((l, i) => ({ el: $('.win', l), storm: () => stage.storms[i], ax: innerWidth < 900 ? 0.5 : 0.31, ay: innerWidth < 900 ? 0.46 : 0.5, fit: innerWidth < 900 ? 1.05 : 1, round: 14, span: 10 }));
     const finish = () => { if (finished) return; finished = true; stage.onTick = null; this.reveal(opts.done); };
     $('#pp').onclick = (e) => { play = !play; e.currentTarget.innerHTML = icon(play ? 'pause' : 'play'); e.currentTarget.setAttribute('aria-label', play ? 'Pause' : 'Play'); };
     $('#spd').onclick = (e) => { speed = speed === 1 ? 2 : speed === 2 ? 0.5 : 1; e.currentTarget.textContent = speed === 0.5 ? '½×' : `${speed}×`; };
-    $('#skip').onclick = finish;
+    $('#skip').onclick = finish; $('#lay').onclick = (e) => { const on = $('#tools').classList.toggle('all'); e.currentTarget.setAttribute('aria-expanded', on); app.settle(); };
     stage.interactive = true; stage.free = false; this.lines = []; this.airtime = 0; let camT = 0, lead = -1;
     stage.onTick = (dt) => {
       this.speak(dt, hr, speed);
@@ -191,8 +191,8 @@ export class Game {
       const P = stage.storms.slice(0, storms.length); let top = 0; P.forEach((p, i) => { if (p.peak > P[top].peak + 0.5) top = i; });
       P.forEach((p, i) => {
         const r = refs[i], m = this.mk[i]; m.lat = p.lat; m.lon = p.lon; m.el.classList.toggle('gone', p.life < 0.05); if (hr > 0 && i === this.pick) m.el.classList.add('on');
-        const v = p.life < 0.05 ? 0 : kt5(p.v); if (r.v !== v) { r.v = v; r.kt.textContent = v || '–'; r.ct.textContent = v ? strength(p.v, basin.term) : `Gone. Peaked at ${kt5(p.peak)} kt`; r.bar.style.width = `${(Math.min(165, v) / 165) * 100}%`; r.bar.style.background = catColor(p.v); r.l.classList.toggle('gone', !v); }
-        r.pk.style.left = `${(Math.min(165, p.peak) / 165) * 100}%`;
+        const v = p.life < 0.05 ? 0 : kt5(p.v); if (r.v !== v) { r.v = v; r.kt.textContent = v || '–'; r.ct.textContent = v ? strength(p.v, basin.term) : 'Gone'; r.bar.style.width = `${(Math.min(165, v) / 165) * 100}%`; r.bar.style.background = catColor(p.v); r.l.classList.toggle('gone', !v); }
+        r.pk.style.left = `${(Math.min(165, p.peak) / 165) * 100}%`; const tx = `${i === lead ? 'Top' : 'Peak'} ${kt5(p.peak)}`; if (r.tx !== tx) r.top.textContent = r.tx = tx;
       });
       if (!solo && top !== lead && hr > 18) { lead = top; lanes.forEach((l, i) => l.classList.toggle('lead', i === top)); }
       $('#day').textContent = `Day ${Math.floor(hr / 24) + 1}`; this.stamp(new Date(+R.date + hr * 36e5), MON);
@@ -216,16 +216,18 @@ export class Game {
     const { app, stage, R } = this, solo = R.storms.length === 1, S = solo ? {} : scoreRound(R.storms, this.pick, this.call, false), w = R.storms[solo ? 0 : S.winner], v = kt5(w.peakV);
     if (reducedMotion()) return done();
     app.screen('reveal'); if (this.mode !== 'watch') this.bar(); stage.windows = []; stage.tracks = []; stage.setMarks([]); stage.setMode('sat'); stage.interactive = false; stage.sizeBoost = 1;
-    $('#panel').innerHTML = `<div class="who"><span class="badge" style="--c:${STORM[w.i]}">${w.letter}</span><span>${solo ? 'At its strongest' : S.hit ? 'Your pick was the strongest' : 'The strongest storm'}</span></div><h2>${esc(w.name)}</h2><div class="kt"><b>${v}</b><small>kt</small></div><div class="ct">${strength(w.peakV, R.basin.term)}</div>`;
+    $('#panel').innerHTML = `<div class="who"><span class="badge" style="--c:${STORM[w.i]}">${w.letter}</span><span>${solo ? 'At its strongest' : S.hit ? (S.tied ? 'Your pick tied for the strongest' : 'Your pick was the strongest') : 'The strongest storm'}</span></div><h2>${esc(w.name)}</h2><div class="kt"><b>35</b><small>kt</small></div><div class="ct">${strength(35, R.basin.term)}</div>${solo || S.hit ? '' : `<p class="yours"><span class="badge" style="--c:${STORM[this.pick]}">${R.storms[this.pick].letter}</span>You picked ${esc(R.storms[this.pick].name)}: ${S.mine} kt</p>`}`;
     app.settle(); $('#live').textContent = `${w.name} ${solo ? 'peaked' : 'was the strongest,'} at ${v} knots.`;
     // Dive from the map to a window seat beside the storm, then circle it slowly.
     const top = w.track[w.peakHr], tall = stage.h > stage.w;
     stage.beside({ lon: top.lon, lat: top.lat, size: w.size }, 2300, { tilt: tall ? 0.98 : 1.13, turn: 0.09, fy: tall ? -0.14 : 0.04 });
-    let hr = stage.view.day * 24, t = 0, gone = false; const n = $('#panel .kt b'), next = () => { if (gone) return; gone = true; removeEventListener('pointerdown', next); removeEventListener('keydown', next); stage.sizeBoost = null; if (!this.over) done(); };
+    let hr = stage.view.day * 24, t = 0, gone = false, said = 35; const n = $('#panel .kt b'), word = $('#panel .ct'), yours = $('#panel .yours'), next = () => { if (gone) return; gone = true; removeEventListener('pointerdown', next); removeEventListener('keydown', next); stage.sizeBoost = null; if (!this.over) done(); };
     setTimeout(() => { if (!gone) { addEventListener('pointerdown', next); addEventListener('keydown', next); } }, 500);   // any tap or key moves on
     stage.onTick = (dt) => {
       t += dt; hr += (w.peakHr - hr) * (1 - Math.exp(-dt / 260)); stage.view.day = hr / 24; stage.storms = this.poses(hr);
-      const k = Math.min(1, Math.max(0, (t - 500) / 1500)); n.textContent = kt5(v * (1 - (1 - k) ** 3)); if (t > 5600) next();
+      const k = Math.min(1, Math.max(0, (t - 500) / 1500)); const now = kt5(35 + (v - 35) * (1 - (1 - k) ** 3));
+      if (now !== said) { const c = catIndex(now); n.textContent = now; if (c !== catIndex(said)) { word.textContent = strength(now, R.basin.term); n.style.color = CAT[c]; word.classList.remove('hit'); void word.offsetWidth; word.classList.add('hit'); } said = now; }
+      if (k === 1 && yours) yours.classList.add('on'); if (t > 5800) next();
     };
   }
 
@@ -239,12 +241,12 @@ export class Game {
     const fresh = unlock(earned(storms, F, env), 2); this.notes.push(...fresh.map((n) => n.id));
     app.screen('debrief'); this.bar();
     const last = this.i === this.rounds.length - 1, term = basin.term;
-    const head = S.hit ? (S.off === 0 ? `Perfect call. ${w.name} was the one.` : `You called it. ${w.name} was the strongest.`) : S.pts >= 40 ? `So close. ${w.name} edged it.` : `${w.name} took this one.`;
-    const parts = [[S.hit ? 'Right storm' : 'Your storm vs. the best', S.pts], [S.off === 0 ? 'Right category' : S.off === 1 ? 'One category off' : 'Peak call missed', S.callPts]];
+    const head = S.hit ? (S.tied ? `${S.off === 0 ? 'Perfect call' : 'You called it'}. ${w.name} tied for the strongest.` : S.off === 0 ? `Perfect call. ${w.name} was the one.` : `You called it. ${w.name} was the strongest.`) : S.pts >= 40 ? `So close. ${w.name} edged it.` : `${w.name} took this one.`;
+    const parts = [[S.hit ? 'Right storm' : `${mine.name} reached ${S.mine} of ${S.best} kt`, S.pts], [S.off === 0 ? 'Right category' : `You said ${CALL_SHORT(this.call)}, it was ${CALL_SHORT(catIndex(S.mine))}`, S.callPts]];
     $('#panel').innerHTML = `<div class="hero"><div class="win"></div><div class="cap"><div class="who"></div><div class="kt"><b></b><small>kt</small></div><div class="ct"></div><div class="src"></div></div></div><div class="scroll">
       <h2 tabindex="-1">${esc(head)}</h2>
-      <div class="tally">${parts.map(([t, n]) => `<div><b>${n}</b><span>${t}</span></div>`).join('')}${S.double ? '<div><b>×2</b><span>Double points</span></div>' : ''}<div class="sum"><b>+${S.total}</b><span>this round</span></div></div>
-      <div class="pickers" role="tablist" aria-label="Storm to inspect">${storms.map((s, i) => `<button role="tab" data-i="${i}" style="--c:${STORM[i]}"><span class="badge">${s.letter}</span><b>${kt5(s.peakV)}</b></button>`).join('')}</div>
+      <div class="tally">${parts.map(([t, n]) => `<div><b>${n}</b><span>${esc(t)}</span></div>`).join('')}${S.double ? '<div><b>×2</b><span>Double points</span></div>' : ''}<div class="sum"><b>+${S.total}</b><span>this round</span></div></div>
+      <div class="pickers" role="tablist" aria-label="Storm to inspect">${storms.map((s, i) => `<button role="tab" data-i="${i}" style="--c:${STORM[i]}"${i === this.pick ? ' class="mine"' : ''}><span class="badge">${s.letter}</span><b>${kt5(s.peakV)}</b>${i === this.pick ? '<em>Your pick</em>' : ''}</button>`).join('')}</div>
       <div class="chart"></div>
       <div class="why"><h3>Why ${esc(w.name)}?</h3><p>${esc(whyWinner(w, storms))} ${esc(fate(w, F[S.winner]))}</p>${S.hit ? '' : `<h3>What happened to ${esc(mine.name)}?</h3><p>${esc(fate(mine, F[this.pick]))} It peaked as a ${strength(mine.peakV, term)}, and you called ${this.call === 1 ? 'a tropical storm' : `Category ${this.call - 1}`}.</p>`}<p class="climo"></p></div>
       <div class="what"></div>
@@ -259,6 +261,8 @@ export class Game {
     const aim = (list) => stage.fly({ points: list.flatMap((s) => s.track.filter((_, k) => k % 24 === 0 && k <= Math.max(s.peakHr + 72, 120)).flatMap((p) => [{ lat: p.lat + 3, lon: p.lon + 4 }, { lat: p.lat - 3, lon: p.lon - 4 }])), pad: 14, max: innerWidth < 900 ? 9 : 20 }, 1100);
     $$('.pickers button').forEach((b) => { b.onclick = () => pickTab(+b.dataset.i); }); this.mk.forEach((m) => { m.el.onclick = () => pickTab(m.i); }); arrows($('.pickers'));
     app.settle(); pickTab(S.winner);
+    // Phones: reading on opens the sheet up; back at the top it returns to the map.
+    const sc = $('.scroll'), P = $('#panel'); P.classList.remove('deep'); if (innerWidth < 900) sc.addEventListener('scroll', () => { const deep = P.classList.contains('deep'); if (deep ? sc.scrollTop <= 0 : sc.scrollTop > 36) P.classList.toggle('deep', !deep); }, { passive: true });
     if (innerWidth >= 900) aim(storms);
     const H = $('.hero'), hk = $('.kt b', H), hc = $('.ct', H), hw = $('.who', H), hs = $('.src', H);
     stage.onTick = (dt) => {

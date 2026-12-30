@@ -44,12 +44,28 @@ export class Lab {
     stage.tracks = []; stage.windows = []; stage.setMarks([]); stage.wind = false; stage.drift = 0; stage.interactive = false; stage.setMode('sat'); stage.goal.night = 0; stage.goal.clouds = 0.6; stage.sizeBoost = 1;
     const seg = () => $$('#tools [data-l]').forEach((b) => b.setAttribute('aria-checked', b.dataset.l === stage.mode)); seg();
     $('#tools .seg').onclick = (e) => { const b = e.target.closest('[data-l]'); if (b) { stage.setMode(b.dataset.l); seg(); } };
-    // name, degrees east and north of the center, weakest storm that shows it, label side
-    const PARTS = [['Eye', 0, 0, 98, ''], ['Eyewall', -0.34, 0.34, 88, 'lt'], ['Dense overcast', 0.8, 1.05, 45, ''], ['Rainband', 1.5, -1.75, 34, ''], ['Outflow cloud', -1.35, -1.6, 50, 'lt']];
+    // name, degrees east and north of the center, weakest storm that shows it, label side, most shear it survives
+    const PARTS = [['Eye', 0, 0, 98, '', 24], ['Eyewall', -0.34, 0.34, 88, 'lt', 27], ['Dense overcast', 0.8, 1.05, 45, ''], ['Rainband', 1.5, -1.75, 34, ''], ['Outflow cloud', -1.35, -1.6, 50, 'lt']];
     let parts = null, side = false;
     const look = (ms) => { const s = stage.storms[0], tall = stage.h > stage.w; stage.orbit = side; stage.sunGoal = side ? LOW_SUN : SUN; stage.fly({ lon: s.lon, lat: s.lat, ...(side ? { half: parts ? 2.6 : 3.6, tilt: 1.02, head: HEAD, turn: parts ? 0 : 0.05, fy: tall ? 0.05 : 0.08 } : { half: parts ? 3.3 : HALF }) }, ms); };
     $('#side').onclick = (e) => { side = !side; e.currentTarget.setAttribute('aria-pressed', side); look(1500); clearTimeout(this.tip); if (side) cue('Drag to fly around it', ''); this.tip = setTimeout(() => { if (document.body.dataset.screen === 'lab') $('.cue')?.classList.remove('on'); }, side ? 3600 : 0); };
-    $('#parts').onclick = (e) => { const on = !parts; e.currentTarget.setAttribute('aria-pressed', on); parts = on ? PARTS.map(([t, x, y, min, side]) => ({ el: el(`<span class="part ${side}"><i></i><b>${t}</b></span>`), x, y, min, up: t === 'Rainband' ? 0.55 : 0.9, lat: 0, lon: 0 })) : null; stage.setMarks(parts || []); look(700); };
+    $('#parts').onclick = (e) => { const on = !parts; e.currentTarget.setAttribute('aria-pressed', on); parts = on ? PARTS.map(([t, x, y, min, side, most = 99]) => ({ t, most, gx: x, gy: y, hx: x, hy: y, el: el(`<span class="part ${side}"><i></i><b>${t}</b></span>`), x, y, min, up: t === 'Rainband' ? 0.55 : 0.9, lat: 0, lon: 0 })) : null; stage.setMarks(parts || []); look(700); };
+    // Bands turn with the storm, so their labels look for a real one: just after a frame is drawn, find
+    // the brightest streak near where the label sits, and move there if it is clearly better.
+    const pr = document.createElement('canvas'), pc = pr.getContext('2d', { willReadFrequently: true }), N = 64; pr.width = pr.height = N; let since = 0;
+    stage.after = (dt) => {
+      since += dt; if (!parts || since < 650 || stage.trip || stage.view.ir > 0.05) return; since = 0;
+      const st = stage.storms[0], k = 1 / Math.cos((st.lat * Math.PI) / 180), at = (x, y, up) => stage.px(st.lat + y, st.lon + x * k, up), sky = $('#sky'), z = sky.width / stage.w;
+      const c = at(0, 0, 0.6), e = at(2.9, 0, 0.6), half = Math.hypot(e.x - c.x, e.y - c.y); if (!(half > 20)) return;
+      pc.fillRect(0, 0, N, N); pc.drawImage(sky, (c.x - half) * z, (c.y - half) * z, 2 * half * z, 2 * half * z, 0, 0, N, N); const d = pc.getImageData(0, 0, N, N).data;
+      const lum = (x, y, up) => { const p = at(x, y, up), i = Math.round(((p.x - c.x) / half + 1) * N / 2), j = Math.round(((p.y - c.y) / half + 1) * N / 2); if (i < 0 || j < 0 || i >= N || j >= N) return 0; const o = (j * N + i) * 4; return (d[o] + d[o + 1] + d[o + 2]) / 765; };
+      for (const q of parts) {
+        if (q.t !== 'Rainband' && q.t !== 'Outflow cloud') continue; const band = q.t === 'Rainband', home = Math.atan2(q.hy, q.hx);
+        const score = (r, a) => { const f = (s) => lum(s * Math.cos(a), s * Math.sin(a), q.up), m = f(r); return (band ? m + 0.7 * (2 * m - f(r - 0.42) - f(r + 0.42)) : -Math.abs(m - 0.5)) - 0.12 * Math.hypot(r * Math.cos(a) - q.gx, r * Math.sin(a) - q.gy); };
+        let best = score(Math.hypot(q.gx, q.gy), Math.atan2(q.gy, q.gx)) + 0.07, to = null; for (let r = 1.5; r <= 2.45; r += 0.16) for (let j = -4; j <= 4; j++) { const v = score(r, home + j * 0.14); if (v > best) { best = v; to = [r * Math.cos(home + j * 0.14), r * Math.sin(home + j * 0.14)]; } }
+        if (to) [q.gx, q.gy] = to;
+      }
+    };
     const p0 = this.storm(S); stage.storms = [p0]; app.settle(); look(1500); stage.globe.lean(true);
     const D = $('.dial'), kt = $('.kt b', D), ct = $('.ct', D), bar = $('.gauge i', D), mk = $('.gauge u', D), now = $('.now', D); let hold = 0;
     stage.onTick = (dt) => {
@@ -58,12 +74,12 @@ export class Lab {
       if (lf > 0.5) { if (!S.landAt) S.landAt = S.v; } else if (lf < 0.2) S.landAt = 0;
       const old = stage.storms[0]; stage.storms = [{ ...st, v: S.v, clock: old ? old.clock : 5 }];
       if (!stage.trip) { stage.cam.lat += (st.lat - stage.cam.lat) * (1 - Math.exp(-dt / 400)); stage.cam.lon = st.lon; }
-      if (parts) parts.forEach((q) => { q.lat = st.lat + q.y; q.lon = st.lon + q.x / Math.cos((st.lat * Math.PI) / 180); q.el.classList.toggle('gone', S.v < q.min || st.decay > 0.5); });
+      if (parts) parts.forEach((q) => { const k = 1 - Math.exp(-dt / 260); q.x += (q.gx - q.x) * k; q.y += (q.gy - q.y) * k; q.lat = st.lat + q.y; q.lon = st.lon + q.x / Math.cos((st.lat * Math.PI) / 180); q.el.classList.toggle('gone', S.v < q.min || S.shear > q.most || st.decay > 0.5); });
       const goal = lf > 0.5 ? 15 : steadyState(e), v = kt5(S.v);
       if (this._v !== v) { this._v = v; kt.textContent = v; ct.textContent = strength(S.v); bar.style.background = catColor(S.v); }
       bar.style.width = `${(Math.min(165, S.v) / 165) * 100}%`; mk.style.left = `${(Math.min(165, goal) / 165) * 100}%`; mk.hidden = goal < 20;
       hold -= dt; if (hold <= 0) { hold = 350; now.classList.remove('say'); const g = kt5(goal); now.textContent = lf > 0.5 ? 'Over land. No evaporation, so there is nothing to feed the winds.' : S.sst < 25.5 ? 'The water is too cool to keep the thunderstorms going.' : goal < 34 ? (S.rh < 45 && S.shear < 30 ? 'Dry air is reaching the core and putting out the thunderstorms.' : 'Shear this strong tears the storm down faster than the ocean can build it.') : S.v >= 64 && wake(S.v, e) < 0.55 ? `Too slow. It is stirring up cold water and can hold only about ${g} kt.` : S.v < goal * 0.93 ? `Growing. These conditions can support about ${g} kt.` : S.v > goal * 1.08 ? `Weakening toward the ${g} kt these conditions can support.` : `Holding near its limit of ${g} kt.`; }
-      for (const t of TASKS) if (!done.has(t.id) && t.ok({ ...S, pos: S.posNow })) { done.add(t.id); store.set({ lab: [...done] }); $(`[data-t="${t.id}"]`).classList.add('ok'); now.textContent = t.say; now.classList.add('say'); $('#live').textContent = t.say; hold = 8000; track('lab_task', { id: t.id }); unlock([t.note]); }
+      for (const t of TASKS) if (!done.has(t.id) && t.ok({ ...S, pos: S.posNow })) { done.add(t.id); store.set({ lab: [...done] }); $(`[data-t="${t.id}"]`).classList.add('ok'); now.textContent = t.say; now.classList.add('say'); $('#live').textContent = t.say; hold = 5000; track('lab_task', { id: t.id }); unlock([t.note]); }
     };
   }
   storm(S) { const lat = 25.2 + S.posNow * 8.6, lon = -89.2 + S.posNow * 1.2, lf = smooth(29.4, 31.2, lat); return { lat, lon, v: S.v, m: S.m, shear: S.shear, dir: 0.15, seed: 0.62, lf, decay: Math.max(lf * 0.85 * (S.v < 70 ? 1 : 0.6), S.sst < 25 ? 0.5 : 0), life: 1 }; }

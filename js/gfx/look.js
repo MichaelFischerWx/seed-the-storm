@@ -42,8 +42,10 @@ export function platesFor(s) {
 
 /* The real storm whose clouds dominate the picture right now, e.g. "Hurricane Sam, 2021". */
 export function cloudsOf(s) {
-  const p = PLATES[platesFor(s).reduce((a, b) => (b[1] > a[1] ? b : a))[0]];
-  return `${p.kt < 34 ? 'Tropical Depression' : p.kt < 64 ? 'Tropical Storm' : 'Hurricane'} ${p.name}, ${p.on.slice(0, 4)}`;
+  const [a, b] = platesFor(s).sort((x, y) => y[1] - x[1]).map(([i, x]) => ({ ...PLATES[i], x }));
+  const kind = (p) => (p.kt < 34 ? 'Tropical Depression' : p.kt < 64 ? 'Tropical Storm' : 'Hurricane'), year = (p) => p.on.slice(0, 4);
+  if (!b || b.x < a.x * 0.45 || b.name === a.name) return `${kind(a)} ${a.name}, ${year(a)}`;
+  return kind(a) === kind(b) ? `${kind(a)}s ${a.name} (${year(a)}) and ${b.name} (${year(b)})` : `${kind(a)} ${a.name} (${year(a)}) and ${kind(b)} ${b.name} (${year(b)})`;
 }
 
 /* s: { v kt, shear kt, dir (radians, the way the shear points, math convention),

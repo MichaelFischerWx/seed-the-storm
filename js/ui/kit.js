@@ -29,6 +29,7 @@ export const compass = (d) => PT[Math.round(d / 22.5) % 16];
 
 const P = {
   back: 'M15 5l-7 7 7 7', close: 'M6 6l12 12M18 6L6 18', play: 'M7 5l12 7-12 7z', pause: 'M8 5v14M16 5v14', skip: 'M5 5l9 7-9 7zM18 5v14',
+  layers: 'M12 4l8 4.5-8 4.5-8-4.5zM4 13l8 4.5 8-4.5',
   map: 'M4 17c3-1 4-4 7-4s4 2 6-1 1-5 3-7M4 17v.01M20 5v.01',
   side: 'M8 7h8l5 11H3zM5.6 12.5h12.8M12 7v11', tag: 'M4 4.5h8.5L20.5 12l-7.5 7.5L4 12zM8.4 8.6v.01',
   share: 'M12 15V4M8 7.5L12 4l4 3.5M6 12v7h12v-7', plane: 'M3 13l18-7-7 15-3-6z', wind: 'M3 9h11a3 3 0 1 0-3-3M3 14h15a3 3 0 1 1-3 3', check: 'M5 12.5l4.5 4.5L19 7',

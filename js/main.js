@@ -15,7 +15,7 @@ const app = {
   stage: null, game: null,
   /* Swap screens: the CSS lays out the shell from data-screen alone. */
   screen(name) {
-    const st = this.stage; document.body.dataset.screen = name; document.body.classList.remove('charted'); this.hold(); st.onTick = null; st.onTap = null; st.windows = []; st.sizeBoost = null; st.sunGoal = SUN; st.orbit = false; st.goal.clouds = 1; st.goal.night = 0;
+    const st = this.stage; document.body.dataset.screen = name; document.body.classList.remove('charted'); this.hold(); st.onTick = null; st.onTap = null; st.after = null; st.windows = []; st.sizeBoost = null; st.sunGoal = SUN; st.orbit = false; st.goal.clouds = 1; st.goal.night = 0;
     for (const id of ['#panel', '#tools', '#bar']) { const e = $(id); if (id !== '#bar') e.replaceChildren(); e.scrollTop = 0; e.onclick = null; }
     $('#live').textContent = ''; $('#frame').replaceChildren();
   },

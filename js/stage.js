@@ -162,7 +162,7 @@ export class Stage {
     if (!(this._up >= 1)) { this._born = this._born || now; if (this.globe.painted || now - this._born > 4000) this._up = reducedMotion() ? 1 : Math.min(1, (this._up || 0) + dt / 700); v.fade = (this._up || 0) ** 2 * (3 - 2 * (this._up || 0)); }
     this._adapt(raw);                                  // before drawing: a resized canvas is an empty one
     const main = this.storms.map((s) => ({ ...s, size: Math.min(2.5, (s.size || 1) * boost) }));
-    this.globe.render({ x: 0, y: 0, w: this.w, h: this.h }, this.cam, { ...v, storms: main, time: this.time }); this.globe.blank = false;
+    this.globe.render({ x: 0, y: 0, w: this.w, h: this.h }, this.cam, { ...v, storms: main, time: this.time }); this.globe.blank = false; if (this.after) this.after(dt);
     for (const w of this.windows) {
       const r = w.el.getBoundingClientRect(); if (r.width < 8 || r.bottom < 0 || r.top > this.h) continue;
       const s = w.storm(); if (!s) continue;
