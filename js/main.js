@@ -15,7 +15,7 @@ const app = {
   stage: null, game: null,
   /* Swap screens: the CSS lays out the shell from data-screen alone. */
   screen(name) {
-    const st = this.stage; document.body.dataset.screen = name; document.body.classList.remove('charted'); this.hold(); st.scene = null; st.onTick = null; st.onTap = null; st.after = null; st.windows = []; st.sizeBoost = null; st.sunGoal = SUN; st.orbit = false; st.goal.clouds = name === 'loading' ? 0 : 1; st.goal.night = 0;   // the sky clears while the next one loads
+    const st = this.stage; document.body.dataset.screen = name; document.body.classList.remove('charted', 'wait'); this.hold(); st.scene = null; st.onTick = null; st.onTap = null; st.after = null; st.windows = []; st.sizeBoost = null; st.sunGoal = SUN; st.orbit = false; st.goal.clouds = name === 'loading' ? 0 : 1; st.goal.night = 0;   // the sky clears while the next one loads
     if (name === 'home' || name === 'lab' || name === 'summary') st.view.sky = 0.5;
     for (const id of ['#panel', '#tools', '#bar']) { const e = $(id); if (id !== '#bar') e.replaceChildren(); e.scrollTop = 0; e.onclick = null; e.classList.remove('deep', 'open'); }
     $('#live').textContent = ''; $('#frame').replaceChildren();
@@ -91,7 +91,7 @@ function about() {
 
 function boot() {
   try { app.stage = new Stage($('#sky'), $('#ink'), $('#marks')); } catch (e) {
-    console.error(e); document.body.dataset.screen = 'nogl'; $('#panel').innerHTML = '<h1>Seed the Storm</h1><p class="lede">This game draws its storms with WebGL 2, and it could not start here. Try a recent version of Chrome, Safari, Firefox or Edge, with hardware acceleration turned on.</p>'; return;
+    console.error(e); document.body.dataset.screen = 'nogl'; document.body.classList.remove('wait'); $('#panel').innerHTML = '<h1>Seed the Storm</h1><p class="lede">This game draws its storms with WebGL 2, and it could not start here. Try a recent version of Chrome, Safari, Firefox or Edge, with hardware acceleration turned on.</p>'; return;
   }
   window.__app = app; app.stage.globe.load('assets/').catch((e) => console.warn('base map:', e));
   const q = readLink(location.hash); if (location.hash) history.replaceState(null, '', location.pathname + location.search);

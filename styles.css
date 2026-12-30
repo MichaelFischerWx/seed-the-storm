@@ -1,7 +1,7 @@
 /* Seed the Storm. The satellite picture is the design; everything else is ink
    laid over it. Cloud-white for actions, storm colours for identity, the
    Saffir-Simpson ladder for strength, and nothing else gets a colour. */
-@font-face { font-family: Archivo; src: url(assets/fonts/archivo.woff2) format('woff2'); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+@font-face { font-family: Archivo; src: url(assets/fonts/archivo.woff2) format('woff2'); font-weight: 100 900; font-stretch: 62% 125%; font-display: block; }
 :root {
   --ink: #050f19; --panel: #0a1824; --raise: #12253440; --lift: #142838; --line: #a9c6dc2b; --line2: #a9c6dc55;
   --text: #f1f6fa; --mute: #a5bacb; --cloud: #f3f7fa; --r: 12px;
@@ -10,7 +10,7 @@
 }
 * { box-sizing: border-box; min-width: 0; }
 html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
-canvas#sky, canvas#ink { position: fixed; inset: 0; width: 100vw; height: 100dvh; display: block; }
+canvas#sky, canvas#ink { position: fixed; inset: 0; width: 100vw; height: 100dvh; display: block; } canvas#sky { opacity: 0; transition: opacity .5s; } .lit canvas#sky { opacity: 1; }
 #ink { touch-action: none; }
 h1, h2, h3, p, ol, ul, fieldset, legend { margin: 0; padding: 0; border: 0; list-style: none; }
 h1, h2 { font-stretch: 112%; font-weight: 750; line-height: 1.06; letter-spacing: -.015em; text-wrap: balance; }
@@ -168,7 +168,8 @@ details summary { cursor: pointer; font-weight: 600; padding: 6px 0; } table { w
 
 /* home */
 [data-screen=home] #shell { grid-template: 'panel frame' minmax(0, 1fr) / minmax(420px, 480px) minmax(0, 1fr); padding: calc(24px + var(--top)) 0 calc(24px + var(--bot)) clamp(28px, 6vw, 96px); }
-[data-screen=home] #bar, [data-screen=home] #tools { display: none; }
+[data-screen=home] #bar, [data-screen=home] #tools { display: none; } [data-screen=boot] #panel { visibility: hidden; }
+.wait #panel > :not(h1, .lede) { visibility: hidden; } [data-screen=home]:not(.wait) #panel > :not(h1, .lede) { animation: shade .5s both; }
 [data-screen=home] #panel { background: none; padding: 4px; margin: -4px; border-radius: 0; align-self: center; max-height: 100%; gap: 12px; }
 h1 { font-size: clamp(46px, 5.6vw, 78px); font-stretch: 118%; font-weight: 800; line-height: .94; letter-spacing: -.03em; }
 .lede { font-size: 19px; line-height: 1.4; color: #dbe6ee; max-width: 27em; margin: 4px 0 12px; }

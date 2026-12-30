@@ -161,7 +161,7 @@ export class Stage {
     const boost = this.sizeBoost != null ? this.sizeBoost : Math.max(1, Math.min(1.6, 11 / this.degPx));
     v.bolt = this._lightning(dt);
     // Open on darkness and bring the Earth up once its picture is here, or after four seconds regardless.
-    if (!(this._up >= 1)) { this._born = this._born || now; if (this.globe.painted || now - this._born > 4000) this._up = reducedMotion() ? 1 : Math.min(1, (this._up || 0) + dt / 700); v.fade = (this._up || 0) ** 2 * (3 - 2 * (this._up || 0)); }
+    if (!(this._up >= 1)) { this._born = this._born || now; if (this.globe.painted || now - this._born > 9000) { document.body.classList.add('lit'); this._up = reducedMotion() ? 1 : Math.min(1, (this._up || 0) + dt / 700); } v.fade = (this._up || 0) ** 2 * (3 - 2 * (this._up || 0)); }
     this._adapt(raw);                                  // before drawing: a resized canvas is an empty one
     const main = this.storms.map((s) => ({ ...s, size: Math.min(2.5, (s.size || 1) * boost) }));
     const cut = this.scene;                             // the Lab's cutaway takes over the picture once it has faded in
@@ -289,11 +289,11 @@ export class Stage {
       if (!m.w) m.w = m.name.offsetWidth + 6;
       const gap = m.tag ? 0 : off, h = m.tag ? 5 : badge / 2, x = p.x - gap, y = p.y - gap, w = m.w / 2; m.at = { x, y };
       const sides = [['', x + h + w, y], ['flip', x - h - w, y], ['below', x, y + h + 10], ['above', x, y - h - 10]];
-      const cost = ([side, cx, cy], k) => (cx - w < f.x + 2 || cx + w > f.x + f.w - 2 || cy < f.y + 8 || cy > f.y + f.h - 8 ? 9 : 0) + (k > 1 ? 0.6 : 0) - (side === m.side ? 0.5 : 0)
+      const cost = ([side, cx, cy], k) => (cx - w < f.x + 2 || cx + w > f.x + f.w - 2 || cy < f.y + 8 || cy > f.y + f.h - 8 ? 9 : 0) + (k > 1 ? 0.6 : 0) - (side === m.side ? (m.tag ? 0.3 : 0.5) : 0)
         + this.marks.filter((q) => q !== m && q.at && Math.abs(q.at.y - cy) < h + 9 && Math.abs(q.at.x - cx) < h + w).length * 2
         + this.marks.filter((q, k) => q !== m && q.box && (!m.tag || (k < mi && !q.mute)) && Math.abs(q.box.y - cy) < (m.tag ? 23 : 18) && Math.abs(q.box.x - cx) < q.box.w + w).length;
       let best = sides[0], low = 99; sides.forEach((q, k) => { const c = cost(q, k); if (c < low) { low = c; best = q; } });
-      m.box = { x: best[1], y: best[2], w }; if (m.tag && m.mute !== low >= 1) { m.mute = low >= 1; m.name.style.visibility = m.mute ? 'hidden' : ''; }   // a crowded map keeps the strongest names
+      m.box = { x: best[1], y: best[2], w }; if (m.tag && m.mute !== low > 0.65) { m.mute = low > 0.65; m.name.style.visibility = m.mute ? 'hidden' : ''; }   // a crowded map keeps the strongest names
       if (m.side !== best[0]) { for (const k of ['flip', 'below', 'above']) m.el.classList.toggle(k, k === best[0]); m.side = best[0]; }
     }
   }

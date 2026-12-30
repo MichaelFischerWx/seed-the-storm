@@ -33,8 +33,31 @@
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="preload" href="assets/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="styles.css" />
+  <!-- Fetch every script at once instead of discovering them one import at a time. -->
+  <link rel="modulepreload" href="js/main.js" />
+  <link rel="modulepreload" href="js/game.js" />
+  <link rel="modulepreload" href="js/gfx/globe.js" />
+  <link rel="modulepreload" href="js/gfx/look.js" />
+  <link rel="modulepreload" href="js/gfx/plates.js" />
+  <link rel="modulepreload" href="js/gfx/shaders.js" />
+  <link rel="modulepreload" href="js/gfx/slice.js" />
+  <link rel="modulepreload" href="js/lab.js" />
+  <link rel="modulepreload" href="js/leaderboard.js" />
+  <link rel="modulepreload" href="js/notes.js" />
+  <link rel="modulepreload" href="js/score.js" />
+  <link rel="modulepreload" href="js/share.js" />
+  <link rel="modulepreload" href="js/sim/deal.js" />
+  <link rel="modulepreload" href="js/sim/env.js" />
+  <link rel="modulepreload" href="js/sim/era5.js" />
+  <link rel="modulepreload" href="js/sim/model.js" />
+  <link rel="modulepreload" href="js/sim/story.js" />
+  <link rel="modulepreload" href="js/stage.js" />
+  <link rel="modulepreload" href="js/ui/chart.js" />
+  <link rel="modulepreload" href="js/ui/kit.js" />
+  <link rel="modulepreload" href="js/ui/portrait.js" />
 </head>
-<body data-screen="boot">
+<body data-screen="home" class="wait">
+  <script>if (location.hash.length > 1) document.body.dataset.screen = 'boot';   // a shared storm opens directly</script>
   <canvas id="sky" aria-hidden="true"></canvas>
   <canvas id="ink" role="img" aria-label="Satellite map. Drag to pan, pinch or scroll to zoom."></canvas>
   <div id="marks"></div>
@@ -45,7 +68,12 @@
     <header id="bar"></header>
     <div id="frame" aria-hidden="true"></div>
     <div id="tools"></div>
-    <main id="panel"></main>
+    <main id="panel"><h1>Seed the Storm</h1><p class="lede">Four young storms, one real ocean. Can you tell which one will grow the strongest?</p>
+      <!-- Holds the title in place until js/main.js draws the real home screen; the buttons below stay hidden until they work. -->
+      <button class="btn primary"><span><b>Play today’s forecast</b><small>3 rounds, the same storms for everyone</small></span></button>
+      <div class="season"><button class="btn sgo"><span><b>Play a season</b><small>6 rounds, June to November</small></span></button><div class="basins"><button>Atlantic</button><button>East Pacific</button><button>West Pacific</button><button>North Indian</button><button>World tour</button></div></div>
+      <div class="duo"><button class="btn lab"><span><b>Storm Lab</b><small>New? Grow one first</small></span></button><button class="btn notes-b"><span><b>Field notes</b><small>0 of 16 found</small></span></button></div>
+      <p class="foot">Invented storms in real past weather. For real hurricanes, follow your official forecasts. <button class="link">How it works</button></p></main>
   </div>
 
   <dialog id="dlg"></dialog>
