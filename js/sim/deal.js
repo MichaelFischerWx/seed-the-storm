@@ -12,7 +12,7 @@ export const BASINS = {
   wpac: { key: 'wpac', name: 'West Pacific', term: 'typhoon', box: [5, 30, 122, 168], view: [139, 22, 38] },
   // Monsoon shear all but shuts the North Indian down from July to September, so
   // its season runs either side of it.
-  nio: { key: 'nio', name: 'North Indian', term: 'cyclone', box: [5, 23, 55, 95], view: [77, 15, 28], season: [6, 10, 10, 11, 11, 12] },
+  nio: { key: 'nio', name: 'North Indian', place: 'North Indian Ocean', term: 'cyclone', box: [5, 23, 55, 95], view: [77, 15, 28], season: [6, 10, 10, 11, 11, 12] },
 };
 export const seasonOf = (b) => b.season || [6, 7, 8, 9, 10, 11];
 

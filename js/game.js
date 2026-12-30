@@ -300,7 +300,7 @@ export class Game {
     const sh = $('.sh'); if (sh) sh.onclick = () => shareStorm(stage, R, storms[this.sel]);
     $('.plant').onclick = () => this.plant(S.best);
     $('h2').focus({ preventScroll: true }); $('#live').textContent = `${head} Plus ${S.total} points.`;
-    loadClimo().then((c) => { const e = $('.climo'); const t = c && percentile(c, basin.key, env.month, w.peakV); if (e && t) e.innerHTML = `${esc(w.name)}’s ${S.best} kt beats about <b>${t}%</b> of the real ${MONTHS[env.month]} storms in the ${basin.name}${basin.key === 'nio' ? ' Ocean' : ''} from 1991 to 2020.`; });
+    loadClimo().then((c) => { const e = $('.climo'); const t = c && percentile(c, basin.key, env.month, w.peakV); if (e && t) e.innerHTML = `${esc(w.name)}’s ${S.best} kt beats about <b>${t}%</b> of the real ${MONTHS[env.month]} storms in the ${basin.place || basin.name} from 1991 to 2020.`; });
   }
 
   // ---- plant your own --------------------------------------------------------
@@ -312,7 +312,7 @@ export class Game {
     stage.onTick = (dt) => { stage.view.day += (this.dayTo - stage.view.day) * (1 - Math.exp(-dt / 220)); };
     let seed = null; const keep = { storms: R.storms, F: R.F, pick: this.pick, call: this.call };
     const place = (q) => {
-      const [a, b, c, d] = basin.box; if (q.lat < a - 3 || q.lat > b + 3 || q.lon < c - 5 || q.lon > d + 5) return toast(`Stay inside the ${basin.name}`);
+      const [a, b, c, d] = basin.box; if (q.lat < a - 3 || q.lat > b + 3 || q.lon < c - 5 || q.lon > d + 5) return toast(`Stay inside the ${basin.place || basin.name}`);
       if (!isWarmOcean(env, q.lat, q.lon) || landFraction(env, q.lat, q.lon) > 0.4) return toast('It needs warm, open ocean');
       seed = { lat: grid3(q.lat), lon: grid3(q.lon) }; const s = { ...integrate(env, seed), i: 0, letter: 'Y', name: 'Your storm', mid: 'your storm', look: 0.42, cast: Math.floor(draw(seed, 81) * 997), size: sizeOf(seed, basin.key) }; if (s.track.length < 12) { seed = null; return toast('No storm can form there. Try somewhere else'); }
       stage.dress([s]);

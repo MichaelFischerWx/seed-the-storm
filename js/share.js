@@ -52,7 +52,7 @@ async function send(text, url, blob, file) {
 
 export async function shareStorm(stage, R, s) {
   track('share', { kind: 'storm', basin: R.basin.key }); const v = kt5(s.peakV), d = `${MONTHS[R.env.month]} ${R.env.year}`;
-  const blob = await card(stage, { v: s.peakV, look: s.look, cast: s.cast, size: Math.max(0.85, Math.min(1.15, s.size || 1)) }, [{ t: s.name === 'Your storm' ? 'I grew this' : s.name, y: 270, s: 84, w: 800 }, { t: strength(s.peakV, R.basin.term), y: 330, s: 40 }, { t: `${v} kt in the ${R.basin.name}`, y: 384, s: 32, w: 500, c: '#dbe7f0' }]);
+  const blob = await card(stage, { v: s.peakV, look: s.look, cast: s.cast, size: Math.max(0.85, Math.min(1.15, s.size || 1)) }, [{ t: s.name === 'Your storm' ? 'I grew this' : s.name, y: 270, s: 84, w: 800 }, { t: strength(s.peakV, R.basin.term), y: 330, s: 40 }, { t: `${v} kt in the ${R.basin.place || R.basin.name}`, y: 384, s: 32, w: 500, c: '#dbe7f0' }]);
   send(`${s.name} peaked at ${v} kt (${strength(s.peakV, R.basin.term)}) in the weather of ${d}. Watch it grow:`, stormLink(R, s), blob, `storm-${v}kt.png`);
 }
 export async function shareGame(stage, D) {

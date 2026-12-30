@@ -416,7 +416,7 @@ void main(){
   // --- surface
   vec3 day = textureLod(uDay, eq, max(0., lod - .6)).rgb; day *= day;          // cheap linearise
   float fine = exp2((textureLod(uGround, eq, lod).r - .502)*4.);
-  vec3 sea = vec3(.005,.024,.053) + vec3(.10,.95,1.)*max(0., day.b - day.r*1.3);   // turquoise over shallow banks
+  vec3 sea = vec3(.004,.023,.064) + vec3(.10,.95,1.)*max(0., day.b - day.r*1.3);   // turquoise over shallow banks
   float shelf = smoothstep(-7., 0., coast*32.) * (1.-land);
   sea += vec3(.002,.008,.008)*shelf*shelf;
   sea *= .90 + .20*textureLod(uNoise, eq*vec2(6., 3.), max(0., log2(6.*512./(TAU*R)))).r;   // plankton and swell: no two patches of sea are quite the same blue
