@@ -148,7 +148,7 @@ export class Game {
     this.stamp(R.date); this.tools({ outlook: true });
     stage.storms = this.poses(0); this.marks(); stage.interactive = true; app.settle();
     const around = storms.flatMap((s) => [[7, 0], [-6, 0], [0, 9], [0, -11]].map(([a, b]) => ({ lat: Math.max(1, s.seed.lat + a), lon: s.seed.lon + b })));
-    this.home = { points: around, pad: 14, max: innerWidth < 900 ? 11 : 24, floor: -2 }; stage.fly(this.home, 1300);
+    this.home = { points: around, pad: 14, max: innerWidth < 900 ? 11 : 24, floor: -2, sag: 0.45 }; stage.fly(this.home, 1300);
     const ui = () => {
       const s = storms[this.pick], left = this.recon, done = s && this.flown.set.has(this.pick);
       $$('.storm').forEach((b, i) => b.setAttribute('aria-checked', i === this.pick)); this.mk.forEach((m, i) => m.el.classList.toggle('on', i === this.pick));
