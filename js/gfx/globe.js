@@ -264,6 +264,7 @@ export class Globe {
     gl.uniform1f(u.uIR, o.ir || 0); gl.uniform1f(u.uLayer, o.layer || 0); gl.uniform1f(u.uLayerMix, o.layerMix || 0);
     gl.uniform1f(u.uDim, o.dim == null ? 1 : o.dim); gl.uniform1f(u.uGrid, o.grid || 0); gl.uniform1f(u.uRound, (o.round || 0) * d);
     gl.uniform1f(u.uFade, o.fade == null ? 1 : o.fade); gl.uniform1f(u.uNightAmt, o.night || 0); gl.uniform1f(u.uTime, time);
+    if (T) { const b = o.bolt; if (b) { const c = Math.cos(b[1] / 57.29578); gl.uniform4f(u.uBolt, c * Math.cos(b[0] / 57.29578), c * Math.sin(b[0] / 57.29578), Math.sin(b[1] / 57.29578), b[2]); } else gl.uniform4f(u.uBolt, 0, 0, 0, 0); }
     gl.uniform2f(u.uSize, W, Hh);
     const s = o.sun || [-0.62, 0.42, 0.66], m = Math.hypot(...s), hc = Math.cos(cam.head || 0), hs = Math.sin(cam.head || 0);
     gl.uniform3f(u.uSun, (hc * s[0] - hs * s[1]) / m, (hs * s[0] + hc * s[1]) / m, s[2] / m);   // the sun stays put when the camera turns

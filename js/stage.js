@@ -22,7 +22,8 @@ export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)'
 
 /* Rough GPU budget. Phones get fewer pixels per point; the adaptive quality
  * loop then trims further if frames still run long. */
-export const SUN = [-0.62, 0.42, 0.66], LOW_SUN = [-0.75, 0.45, 0.42], DUSK = [-0.75, 0.45, 0.17];   // upper left, and lower for tilted views
+export const HEAD = 0.65;   // beside a storm the camera looks north-east, away from the evening sun
+export const SUN = [-0.62, 0.42, 0.66], LOW_SUN = [-0.89, 0.13, 0.44], DUSK = [-0.954, 0.256, 0.156];   // east, north, up: morning on the map; late afternoon and sunset beside a storm
 const MOBILE = matchMedia('(pointer: coarse)').matches;
 const MAX_DPR = MOBILE ? 1.75 : 1.5;
 
@@ -45,7 +46,7 @@ export class Stage {
   }
 
   resize() {
-    const w = innerWidth, h = innerHeight, d = Math.min(devicePixelRatio || 1, this.cap), di = Math.min(devicePixelRatio || 1, 2);
+    const w = innerWidth, h = innerHeight, d = this._dpr(), di = Math.min(devicePixelRatio || 1, 2);
     this.w = w; this.h = h; this.globe.resize(w, h, d);
     this.ink.width = Math.round(w * di); this.ink.height = Math.round(h * di); this.di = di; this.parts = [];
     this.layout(true);
@@ -88,9 +89,9 @@ export class Stage {
     this.trip = { t: 0, ms: ms * (1 + far * 0.6), from, to, dl, dip: far };
   }
   /* Fly down beside a storm: a window seat, with the horizon in view. */
-  beside(s, ms, { half = 3.7, tilt = 1.1, turn = 0.05, fy = 0.05, dusk = false } = {}) {
+  beside(s, ms, { half = 3.7, tilt = 1.1, turn = 0.05, fy = 0.05, head = HEAD, dusk = false } = {}) {
     this.sunGoal = dusk ? DUSK : LOW_SUN; this.goal.night = dusk ? 1 : 0;
-    this.fly({ lon: s.lon, lat: s.lat, half: half * (s.size || 1), tilt, head: -1, turn, fy }, ms);
+    this.fly({ lon: s.lon, lat: s.lat, half: half * (s.size || 1), tilt, head, turn, fy }, ms);
   }
   _camera(dt) {
     const T = this.trip, c = this.cam;
@@ -141,8 +142,10 @@ export class Stage {
 
   // ---- frame ---------------------------------------------------------------
   _tick(now) {
-    const raw = now - this._last; this._last = now; if (document.hidden || this.paused) return;
-    const dt = Math.min(110, raw), v = this.view, g = this.goal;
+    // Phones: a scenic view that only drifts needs half the frames. It spares the battery.
+    const idle = MOBILE && this.cam.tilt > 0.3 && !this.trip && !this.onTick && !this.orbit; if (idle && (this._odd = !this._odd)) return;
+    const raw = (now - this._last) / (idle ? 2 : 1), gap = now - this._last; this._last = now; if (document.hidden || this.paused) return;
+    const dt = Math.min(110, gap), v = this.view, g = this.goal;
     if (this.onTick) this.onTick(dt);
     this._camera(dt); this._lens();
     this.time += (dt / 1000) * (this.timeRate == null ? 1 : this.timeRate);
@@ -154,6 +157,7 @@ export class Stage {
 
     // Real storms are small on a basin map; enlarge them until they read.
     const boost = this.sizeBoost != null ? this.sizeBoost : Math.max(1, Math.min(1.6, 11 / this.degPx));
+    v.bolt = this._lightning(dt);
     const t0 = performance.now();
     const main = this.storms.map((s) => ({ ...s, size: Math.min(2.5, (s.size || 1) * boost) }));
     this.globe.render({ x: 0, y: 0, w: this.w, h: this.h }, this.cam, { ...v, storms: main, time: this.time });
@@ -169,17 +173,33 @@ export class Stage {
     this._adapt(raw, performance.now() - t0);
   }
 
+  /* Now and then a tall cloud near the storm lights up from inside. Evening only, small and brief. */
+  _lightning(dt) {
+    if (this.view.night < 0.5 || !this.cam.tilt || !this.storms[0] || reducedMotion()) return null;
+    const b = this.bolt || (this.bolt = { t: 0, next: 1500, hits: [] }); b.t += dt;
+    if (b.t > b.next) {
+      const s = this.storms[0], a = Math.random() * 6.283, r = 1.4 + 6 * Math.random() ** 1.3, late = 90 + 140 * Math.random();
+      Object.assign(b, { t: 0, next: 500 + 2300 * Math.random(), lat: s.lat + r * Math.sin(a), lon: s.lon + (r * Math.cos(a)) / Math.cos(s.lat * RAD), hits: [[0, 0.55 + 0.45 * Math.random()], [late, 0.4 + 0.6 * Math.random()]] });
+    }
+    const w = b.hits.reduce((m, [h, k]) => (b.t >= h ? Math.max(m, k * Math.exp(-(b.t - h) / 85)) : m), 0); return w > 0.02 ? [b.lon, b.lat, w] : null;
+  }
   /* Keep the frame rate up. First trim the cloud pass, then the canvas itself;
    * give the clouds back when there is room. One long frame is a hiccup (or a tab
    * coming back), three in a row is a slow device. */
+  _dpr() { const d = devicePixelRatio || 1; return Math.min(this.fine && d < 1.5 ? 1.5 : d, this.cap); }
   _adapt(ms) {
     if (ms > 250) { if (++this._long < 3) return; this._ms = 60; this._n = 45; } else this._ms = lerp(this._ms, ms, 0.08);
     this._long = 0; this._n = (this._n || 0) + 1;
     if (this._n < (this._ms > 50 ? 12 : 45)) return;
     const q = this.globe.quality;
+    if (this.fine && this._ms > 19.5) { this.fine = false; this.globe.resize(this.w, this.h, this._dpr()); this._n = 0; return; }
     if (this._ms > 26 && q > 0.36) { this.globe.quality = Math.max(0.36, q * (this._ms > 50 ? 0.7 : 0.86)); this._n = 0; }
-    else if (this._ms > 34 && this.cap > 0.7) { this.cap = Math.max(0.7, this.cap * 0.8); this.globe.resize(this.w, this.h, Math.min(devicePixelRatio || 1, this.cap)); this._n = 0; }
+    else if (this._ms > 34 && this.cap > 0.7) { this.cap = Math.max(0.7, this.cap * 0.8); this.globe.resize(this.w, this.h, this._dpr()); this._n = 0; }
     else if (this._ms < 17.6 && q < 1) { this.globe.quality = Math.min(1, q * 1.05); this._n = 15; }
+    // A slow spell (a busy phone, a loading page) should not leave the picture soft for good.
+    else if (this._ms < 17.6 && this.cap < MAX_DPR && (this._lifts || 0) < 3) { this._n = 0; if ((this._calm = (this._calm || 0) + 1) > 4) { this._calm = 0; this._lifts = (this._lifts || 0) + 1; this.cap = Math.min(MAX_DPR, this.cap * 1.3); this.globe.resize(this.w, this.h, this._dpr()); } }
+    // Ordinary desktop screens: when all runs smoothly, try finer pixels once for clean cloud edges.
+    else if (this._ms < 17.6 && !MOBILE && !this._tried && (devicePixelRatio || 1) < 1.5) { this._n = 0; if ((this._calm = (this._calm || 0) + 1) > 4) { this._tried = this.fine = true; this.globe.resize(this.w, this.h, this._dpr()); } }
   }
 
   _draw(dt) {

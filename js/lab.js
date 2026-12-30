@@ -4,7 +4,7 @@ import { step, startMoisture, steadyState, wake, MS_KT, kt5 } from './sim/model.
 import { strength } from './sim/story.js';
 import { smooth } from './gfx/look.js';
 import { unlock } from './notes.js';
-import { SUN, LOW_SUN } from './stage.js';
+import { SUN, LOW_SUN, HEAD } from './stage.js';
 import { $, $$, el, icon, catColor, store, track, cue } from './ui/kit.js';
 
 /* Empirical potential intensity from sea temperature (DeMaria & Kaplan 1994),
@@ -47,7 +47,7 @@ export class Lab {
     // name, degrees east and north of the center, weakest storm that shows it, label side
     const PARTS = [['Eye', 0, 0, 98, ''], ['Eyewall', -0.34, 0.34, 88, 'lt'], ['Dense overcast', 0.8, 1.05, 45, ''], ['Rainband', 1.5, -1.75, 34, ''], ['Outflow cloud', -1.35, -1.6, 50, 'lt']];
     let parts = null, side = false;
-    const look = (ms) => { const s = stage.storms[0], tall = stage.h > stage.w; stage.orbit = side; stage.sunGoal = side ? LOW_SUN : SUN; stage.fly({ lon: s.lon, lat: s.lat, ...(side ? { half: parts ? 2.6 : 3.6, tilt: 1.02, head: -0.9, turn: parts ? 0 : 0.05, fy: tall ? 0.05 : 0.08 } : { half: parts ? 3.3 : HALF }) }, ms); };
+    const look = (ms) => { const s = stage.storms[0], tall = stage.h > stage.w; stage.orbit = side; stage.sunGoal = side ? LOW_SUN : SUN; stage.fly({ lon: s.lon, lat: s.lat, ...(side ? { half: parts ? 2.6 : 3.6, tilt: 1.02, head: HEAD, turn: parts ? 0 : 0.05, fy: tall ? 0.05 : 0.08 } : { half: parts ? 3.3 : HALF }) }, ms); };
     $('#side').onclick = (e) => { side = !side; e.currentTarget.setAttribute('aria-pressed', side); look(1500); clearTimeout(this.tip); if (side) cue('Drag to fly around it', ''); this.tip = setTimeout(() => { if (document.body.dataset.screen === 'lab') $('.cue')?.classList.remove('on'); }, side ? 3600 : 0); };
     $('#parts').onclick = (e) => { const on = !parts; e.currentTarget.setAttribute('aria-pressed', on); parts = on ? PARTS.map(([t, x, y, min, side]) => ({ el: el(`<span class="part ${side}"><i></i><b>${t}</b></span>`), x, y, min, up: t === 'Rainband' ? 0.55 : 0.9, lat: 0, lon: 0 })) : null; stage.setMarks(parts || []); look(700); };
     const p0 = this.storm(S); stage.storms = [p0]; app.settle(); look(1500); stage.globe.lean(true);

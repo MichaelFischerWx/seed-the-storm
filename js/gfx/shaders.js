@@ -110,12 +110,22 @@ vec4 nz(vec2 p, float f){ return textureLod(uNoise, p*f, clamp(log2(f*px*512.) +
 mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
 vec2 h2(float n){ return fract(sin(vec2(n*12.9898, n*78.233)) * 43758.5453); }
 
+#ifdef TILT
+/* Cubic B-spline in 4 taps, for heights: seen from the side, straight-line interpolation shows as flat tiles. */
+void spline(vec2 at, vec2 n, out vec4 t, out vec4 w){
+  vec2 p = at*n - .5, i = floor(p), f = p - i, w0 = (1.-f)*(1.-f)*(1.-f)/6., w3 = f*f*f/6., w1 = (4. - 6.*f*f + 3.*f*f*f)/6., g0 = w0 + w1, g1 = 1. - g0;
+  t = vec4((i - .5 + w1/g0)/n, (i + 1.5 + w3/g1)/n); w = vec4(g0.x*g0.y, g1.x*g0.y, g0.x*g1.y, g1.x*g1.y);
+}
+#endif
 vec2 plate(vec2 q, float layer, float pxp){
   float r = max(length(q), 1e-3), k = pow(r/8., .6)/r;                         // half-widths per degree
-  vec3 at = vec3(.5 + .5*k*vec2(q.x, -q.y), layer); float lod = clamp(log2(pxp*k*256.) - .15, 0., 7.);
+  vec3 at = vec3(.5 + .5*k*vec2(q.x, -q.y), layer); float raw = log2(pxp*k*256.) - .15, lod = clamp(raw, 0., 7.);
   vec2 v = textureLod(uPlates, at, lod).rg;
 #ifdef TILT
-  v.r = textureLod(uPlates, at, max(lod + .8, 2.2)).r;                         // heights are walked over, so take them smooth
+  float l2 = max(lod + .8, 2.);                                                // heights are walked over, so take them smooth
+  if (raw > -.1) v.r = textureLod(uPlates, at, l2).r;                          // the smooth filter is for true close-ups
+  else { vec4 t, w; spline(at.xy, vec2(textureSize(uPlates, 0).xy)*exp2(-l2), t, w);
+    v.r = dot(w, vec4(textureLod(uPlates, vec3(t.xy, layer), l2).r, textureLod(uPlates, vec3(t.zy, layer), l2).r, textureLod(uPlates, vec3(t.xw, layer), l2).r, textureLod(uPlates, vec3(t.zw, layer), l2).r)); }
 #endif
   return v;
 }
@@ -173,7 +183,7 @@ vec3 pano(vec2 at, vec2 wind, float want, float cl, float env){
     vec2 m = textureLod(uSky, at + vec2(float(k)*.2617 + .09, 0.), 6.).rg;
     float d = env*(m.r*.85 + m.g*.12 - want)/.13; w[k] = exp(-d*d - float(k)*mix(9., .55, env)) + .0004; sum += w[k];
   }
-  float lod = clamp(log2(px/cl*4096./180.) - .1, 0., 8.), ww = 0.; vec3 f = vec3(0.);
+  float raw = log2(px/cl*4096./180.) - .1, lod = clamp(raw, 0., 8.), ww = 0.; vec3 f = vec3(0.);
   for (int j = 0; j < 2; j++){
     float ph = fract(uTime/18. + float(j)*.5), wt = smoothstep(.28, .72, 1. - abs(2.*ph - 1.)); if (wt < .004) continue;
     vec2 c = at - wind*(ph - .5)*.09*vec2(1./(180.*cl), -1./68.);
@@ -182,7 +192,10 @@ vec3 pano(vec2 at, vec2 wind, float want, float cl, float env){
       float pw = w[k]/sum - .12; if (pw < 0.) continue;
       vec2 v = textureLod(uSky, c + vec2(float(k)*.2617 + .09, 0.), lod).rg;
 #ifdef TILT
-      v.r = textureLod(uSky, c + vec2(float(k)*.2617 + .09, 0.), max(lod + .8, 1.8)).r;
+      vec2 u = c + vec2(float(k)*.2617 + .09, 0.); float l2 = max(lod + .8, 1.6);
+      if (raw > -.3) v.r = textureLod(uSky, u, l2).r;
+      else { vec4 t, q; spline(u, vec2(textureSize(uSky, 0))*exp2(-l2), t, q);
+        v.r = dot(q, vec4(textureLod(uSky, t.xy, l2).r, textureLod(uSky, t.zy, l2).r, textureLod(uSky, t.xw, l2).r, textureLod(uSky, t.zw, l2).r)); }
 #endif
       pw *= wt*(.25 + v.g); pw *= pw; f.rg += v*pw; ww += pw;
     }
@@ -253,6 +266,9 @@ uniform vec4 uEnvT;
 uniform vec2 uCloudRes, uCloudOrg; uniform float uCloudScale;
 uniform float uIR, uLayer, uLayerMix, uDim, uGrid, uRound, uFade, uNightAmt, uTime;
 uniform vec2 uSize; uniform vec3 uSun;            // sun direction in view space
+#ifdef TILT
+uniform vec4 uBolt;                                // lightning: where on the Earth, how bright
+#endif
 vec4 cl(vec2 f){ return texture(uCloud, clamp((f - uOrg)*uCloudScale + uCloudOrg, vec2(.5), uCloudRes - .5) / vec2(textureSize(uCloud, 0))); }
 
 /* Height to walk over. Broken or thin cloud has no solid top, so it lies lower. */
@@ -320,6 +336,14 @@ void main(){
   vec3 space = vec3(.010,.017,.030);
   float hal = exp(-max(0., r - 1.)*46.);
   space += (vec3(.22,.50,.92)*pow(hal, 3.2)*.80 + vec3(.05,.14,.33)*hal*.24)*limbLit;
+  float low = 0.;
+#ifdef TILT
+  // Where the sun sits low over the horizon its light crosses so much air that the lowest layers glow orange.
+  vec3 lp = normalize(ro - dot(ro, rd)*rd); float rise = dot(lp, uSun);
+  low = uNightAmt*smoothstep(-.20, -.02, rise)*(1. - smoothstep(.06, .34, rise)); float thin = max(0., r - 1.);
+  space *= mix(1., smoothstep(-.24, .10, rise), uNightAmt);
+  space += (vec3(1.,.36,.10)*exp(-thin*420.)*.85 + vec3(.80,.52,.40)*exp(-thin*190.)*.22)*low;
+#endif
   vec2 sc = f/(dpr*11.), sg = floor(sc); vec3 st = fract(sin(dot(sg, vec2(12.98, 78.23)))*vec3(43758.5, 9171.3, 2617.7));
   float starR = length(fract(sc) - .2 - .6*st.yz)*11.;
   space += vec3(.62,.70,.84)*step(.982, st.x)*(.25 + .75*st.y*st.z)*exp(-starR*starR*1.6)*smoothstep(1.02, 1.1, r);
@@ -348,20 +372,21 @@ void main(){
   vec3 col = mix(sea, ground, land);
   // Sunlight on the water: a broad sheen with a brighter heart, as wide as the waves are rough.
   float half_ = max(0., dot(normalize(uSun - rd), g0));
-  col += vec3(.60,.62,.58)*(pow(half_, 34.)*.050 + pow(half_, 220.)*.075)*(1.-land);
+  float graze = 1. - max(0., dot(normalize(uSun - rd), uSun)), fres = min(1. + 48.*graze*graze*graze*graze*graze, 14.);   // water mirrors a low sun far better
+  col += vec3(.60,.62,.58)*(pow(half_, 34.)*.050 + pow(half_, 220.)*.075)*fres*mix(vec3(1.), vec3(1.30,.78,.40), uNightAmt*(1. - smoothstep(.05, .45, uSun.z)))*(1.-land);
 
   // --- clouds
   float h1 = dpr*1.1, h2 = dpr*3.4;
 #ifdef TILT
   // Follow the line of sight down from the tallest tops until it meets one.
   float top = uTilt.w, b = dot(ro, rd), ta = -b - sqrt(max(0., b*b - dot(ro, ro) + (1. + top)*(1. + top))), tb = dot(g0 - ro, rd), t1 = ta, t2 = tb;
-  float least = (tb - ta)/64.;
+  float least = (tb - ta)/64., last = ta;
   for (int i = 0; i < 44; i++){                                                // big strides through clear air, small ones near a cloud
     vec3 q = ro + rd*t1; float l = length(q), air = l - 1. - deck(cl(toScreen(q/l)))*top;
-    if (air < 0.){ t2 = t1; t1 -= least; break; }
-    float t = t1 + max(least, air*.55); if (t > tb) break; t1 = t;
+    if (air < 0.){ t2 = t1; t1 = last; break; }
+    float t = t1 + max(least, air*.55); if (t > tb) break; last = t1; t1 = t;
   }
-  for (int i = 0; i < 5; i++){ float t = .5*(t1 + t2); vec3 q = ro + rd*t; float l = length(q); if (deck(cl(toScreen(q/l)))*top > l - 1.) t2 = t; else t1 = t; }
+  if (t2 < tb) for (int i = 0; i < 5; i++){ float t = .5*(t1 + t2); vec3 q = ro + rd*t; float l = length(q); if (deck(cl(toScreen(q/l)))*top > l - 1.) t2 = t; else t1 = t; }
   vec3 gc = normalize(ro + rd*t2); vec2 pw = vec2(1., 1./max(.4, mu))*lean(gc).z/R;
   #define AT(q) cl(toScreen(gc + vec3((q)*pw, 0.)))
 #else
@@ -374,16 +399,38 @@ void main(){
 #else
   #define TOP(q) ((q).r + .06*(q).g)
 #endif
-  vec2 g1 = vec2(TOP(AT(vec2(-h1,0.))) - TOP(AT(vec2(h1,0.))), TOP(AT(vec2(0.,-h1))) - TOP(AT(vec2(0.,h1))));
-  vec2 g2 = vec2(TOP(AT(vec2(-h2,0.))) - TOP(AT(vec2(h2,0.))), TOP(AT(vec2(0.,-h2))) - TOP(AT(vec2(0.,h2))));
+  vec2 g1 = vec2(0.), g2 = vec2(0.);
+  if (c.g > .07){
+  g1 = vec2(TOP(AT(vec2(-h1,0.))) - TOP(AT(vec2(h1,0.))), TOP(AT(vec2(0.,-h1))) - TOP(AT(vec2(0.,h1))));
+  g2 = vec2(TOP(AT(vec2(-h2,0.))) - TOP(AT(vec2(h2,0.))), TOP(AT(vec2(0.,-h2))) - TOP(AT(vec2(0.,h2))));
+  }
   float kmPx = 6371.*away/R, slope = clamp(20./kmPx/dpr, 1.4, 5.5);
   vec2 g = g1*.62 + g2*.40; g /= 1. + 3.*length(g);
   vec3 n = normalize(vec3(g*slope, 1.));
   float lam = dot(n, uSun)/max(.2, uSun.z);                                   // 1 on a flat top
-  float t0 = TOP(c), sh = 0.; vec2 sd = normalize(uSun.xy)*dpr;
+  float sh = 0.;
+#ifdef TILT
+  // Walk toward the sun: whatever stands above the ray casts its shadow here. Low sun, long shadows.
+  float up = dot(gc, uSun), climb = max(.09, up/sqrt(max(.05, 1. - up*up))), h0 = deck(c)*top, go = .0016; vec3 to = normalize(uSun - gc*up);
+  for (int i = 0; i < 7; i++){ sh = max(sh, (deck(cl(toScreen(normalize(gc + to*go))))*top - h0 - go*climb - .5*go*go)/(.0009 + go*.10)); go *= 1.68; }
+  sh = smoothstep(0., 1., sh);
+  // A hollow sees less of the sky, so eyes and gaps between towers are darker than the tops around them.
+  float well = 0.;
+  if (c.g > .07){
+  vec3 ax = normalize(cross(gc, vec3(0., 1., .3)))*.0056, ay = cross(gc, ax);
+  float rim = deck(cl(toScreen(gc + ax))) + deck(cl(toScreen(gc - ax))) + deck(cl(toScreen(gc + ay))) + deck(cl(toScreen(gc - ay)));
+  well = smoothstep(.03, .34, rim*.25 - deck(c)); }
+#else
+  float t0 = TOP(c); vec2 sd = normalize(uSun.xy)*dpr;
   for (int i = 1; i <= 6; i++){ float d = float(i)*float(i)*.5 + 1.2; vec4 q = AT(sd*d); sh = max(sh, (TOP(q) - t0 - d*.017)*(1. - float(i)/8.)); }
   sh = smoothstep(.02, .30, sh);
-  float A = max(0., c.g - .085)/.915; A *= A; float lit = clamp(mix(1., lam, .50), .35, 1.2) * (1. - .34*sh);
+#endif
+  float A = max(0., c.g - .085)/.915; A *= A;
+#ifdef TILT
+  float lit = clamp(mix(1., lam, .50), .35, 1.2) * (1. - .50*sh) * (1. - .66*well) * .87;                // leave headroom so sunlit walls keep their shape
+#else
+  float lit = clamp(mix(1., lam, .50), .35, 1.2) * (1. - .34*sh);
+#endif
   vec3 white = mix(vec3(.50,.58,.72), vec3(1.0,.985,.96), smoothstep(.45, 1.05, lit)) * lit;
   col *= 1. - .50*sh*(1. - A);
   vec3 vis = mix(col, white*.97, clamp(A*1.03, 0., 1.));
@@ -396,8 +443,13 @@ void main(){
   vis *= mix(dusk, vec3(1.), smoothstep(.02, .80, sunUp));                    // low sun reddens what it lights and leaves the shade blue
   vis = vis*mix(.018, 1., sunUp) + lights*lights*(1.-sunUp)*(1.-body)*2.4 + white*A*(1.-sunUp)*vec3(.010,.016,.030);
 #ifdef TILT
+  if (uBolt.w > 0.){                                                            // lit from inside, so the thickest cloud glows and the gaps stay dark
+    float d = length(uRot*gc - uBolt.xyz)*DEG;
+    vis += vec3(.70,.80,1.)*uBolt.w*(exp(-d*d*9.)*1.1 + exp(-d*2.6)*.30)*smoothstep(.15, .55, c.r)*sqrt(A)*(.30 + .70*c.g)*uNightAmt;
+  }
   float haze = mix(pow(1.-mu, 2.6)*.62, .92*(1. - exp(-.030/max(mu, .012))), smoothstep(0., .5, uTilt.y));   // the air you look through
   vis = mix(vis, mix(vec3(.16,.34,.62), vec3(.34,.52,.78), smoothstep(.2, .9, haze))*mix(.10, 1., sunUp), haze);
+  vis += vec3(.95,.36,.12)*low*pow(smoothstep(.35, 1., haze), 2.)*.42;
 #else
   float haze = pow(1.-mu, 2.6);
   vis = mix(vis, vec3(.16,.34,.62)*mix(.10, 1., sunUp), haze*.62);
