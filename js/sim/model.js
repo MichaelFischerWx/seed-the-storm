@@ -9,7 +9,8 @@
  *              dm/dt = Ck/2h · [ (1 − m)·V − χ·S·m ]
  *            Heat from the sea (Vp, potential intensity) drives the wind. Shear S
  *            flushes the core with outside air, and χ says how dry that air is, so
- *            shear and dry air hurt most together. α is the ocean's reply: a storm
+ *            shear and dry air hurt most together. Extreme shear tears a storm open
+ *            even in moist air (dryness()). α is the ocean's reply: a storm
  *            that is strong, slow, or over a thin warm layer stirs up cold water
  *            and chokes its own supply (Schade and Emanuel 1999).
  *            Over land the wind decays instead (Kaplan and DeMaria 1995).

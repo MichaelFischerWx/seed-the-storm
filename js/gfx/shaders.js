@@ -150,11 +150,14 @@ vec4 cyclone(vec2 p0, int i, out float det){
   float w = 1./(1. + pow(r/.85, 1.5)) + .035, x = max(0., r/re - 1.), near = exp(-x*x*.25);
   const float T = 1.7;
   float near2 = 1. - smoothstep(.013, .030, pxs);                              // streaks are for close-ups only: on the map they would show as even grooves
-  vec4 n1 = nz(p + h2(K.w*31.)*7., .13); float bend = textureLod(uNoise, p*.06 + K.w, 5.).b - .5; vec2 f = vec2(0.); float ww = 0., held = 0., all = 0., silk = 0.; det = 0.;
+  vec4 n1 = nz(p + h2(K.w*31.)*7., .13); float bend = textureLod(uNoise, p*.06 + K.w, 5.).b - .5; vec2 f = vec2(0.); float ww = 0., held = 0., all = 0., silk = 0., puff = 0.; det = 0.;
   for (int k = 0; k < 2; k++){
     float ph = fract(K.x/T + float(k)*.5), wt = smoothstep(.2, .8, 1. - abs(2.*ph - 1.)); if (wt < .004) continue;
     vec2 q = rot(-w*(ph - .5)*T) * p * (1. - .05*(ph - .5)*smoothstep(1., 4., r));
     det += wt*fine(q*size + K.w*3., px); if (r < 4.5 && near2 > .01) silk += near2*wt*comb(q, pxs, K.w, bend);
+#ifdef TILT
+    if (near2 > .01) puff += near2*wt*(nz(q*size + K.w*5., .85).g*.62 + nz(q*size + .37, 2.1).g*.38 - .5);   // seen from the side, tall cloud is a field of domes
+#endif
     for (int j = 0; j < 4; j++){
       float pw = uPw[i][j]; if (pw < .004) continue;
       float s = uPs[i][j], e = uPe[i][j], eye = e > 0. ? 1. + (clamp(e/(re*s), .5, 2.) - 1.)*near : 1.;
@@ -167,6 +170,9 @@ vec4 cyclone(vec2 p0, int i, out float det){
   f /= max(ww, 1e-9);
   vec4 n2 = nz(rot(-K.x*.2*w)*p + h2(K.w*17.)*5., .52);
   det = mix(det, silk*(.30 + .85*smoothstep(.36, .66, n1.r))*smoothstep(.20, .62, A.x)*(1. - .85*D.x)*(1. - smoothstep(3.2, 4.5, r)), smoothstep(.42, .66, f.r)*.9);
+#ifdef TILT
+  f.r += puff*mix(.030, .125, smoothstep(.40, .62, n1.r*.55 + n2.g*.45))*smoothstep(.26, .50, f.r)*mix(.25, 1., smoothstep(.8, 2.6, r))*(1. - .6*D.x);   // boiling in places, smooth ice cloud in others
+#endif
   // Clear or fill the eye to match the strength of the storm.
   float hole = 1. - smoothstep(re*.35, re*1.05, r + (n2.r - .5)*re*.9);
   f.r = mix(f.r, min(f.r, .14 + .14*n2.g), hole*A.y*.55); f.g = mix(f.g, min(f.g, .34 + .40*n2.g), hole*A.y*.5);
@@ -289,11 +295,11 @@ void main(){
   vec3 ax = normalize(cross(vec3(0., 1., .3), g)), ay = cross(g, ax); float px = lean(g).z/uView.z/max(.35, mu);
   float lit = 1., well = 0.;
   if (c.g > .07){
-    vec2 slope = vec2(0.); float gAvg = 0., rim = 0.;
+    vec2 slope = vec2(0.); float gAvg = 0., rim = 0., calm = mix(.42, 1., smoothstep(.12, .42, dot(g, uSun)));   // a grazing sun would etch every dome
     for (int k = 0; k < 3; k++){                                                // billows, towers and bands: about 3, 9 and 27 km
       float d = max(k == 0 ? .00045 : k == 1 ? .0014 : .0042, px*(1. + float(k)*1.6));
       vec4 e = cl(g + ax*d), w = cl(g - ax*d), n = cl(g + ay*d), z = cl(g - ay*d);
-      slope += vec2(topOf(w) - topOf(e), topOf(z) - topOf(n))*top/(2.*d)*(k == 0 ? .55 : k == 1 ? .50 : .45);
+      slope += vec2(topOf(w) - topOf(e), topOf(z) - topOf(n))*top/(2.*d)*(k == 0 ? .55*calm : k == 1 ? .50*mix(calm, 1., .4) : .45);
       if (k == 1) gAvg = (e.g + w.g + n.g + z.g)*.25; if (k == 2) rim = (topOf(e) + topOf(w) + topOf(n) + topOf(z))*.25;
     }
     slope /= 1. + .55*length(slope);
@@ -318,6 +324,7 @@ uniform sampler2D uCloud, uDay, uGround, uNight, uCoast, uNoise, uMpi;
 uniform sampler3D uEnv, uAir;
 uniform vec4 uEnvT;
 uniform vec2 uCloudRes, uCloudOrg; uniform float uCloudScale;
+uniform sampler2D uTileC, uTileS; uniform vec4 uTile; uniform vec2 uTileK;   // a sharper piece of land: its corner and scale in the world picture; how far it has faded in, and how many times finer (log2)
 uniform float uIR, uLayer, uLayerMix, uDim, uGrid, uRound, uFade, uNightAmt, uTime;
 uniform vec2 uSize; uniform vec3 uSun;            // sun direction in view space
 #ifdef TILT
@@ -394,7 +401,8 @@ void main(){
   vec3 lp = normalize(ro - dot(ro, rd)*rd); float rise = dot(lp, uSun);
   low = uNightAmt*smoothstep(-.20, -.02, rise)*(1. - smoothstep(.06, .34, rise)); float thin = max(0., r - 1.);
   space *= mix(1., smoothstep(-.24, .10, rise), uNightAmt);
-  space += (vec3(1.,.36,.10)*exp(-thin*420.)*.85 + vec3(.80,.52,.40)*exp(-thin*190.)*.22)*low;
+  float ahead = max(0., dot(rd, uSun)), glow = mix(.55, 1.45, ahead*ahead*ahead*ahead);           // brightest toward the sun
+  space += (vec3(1.35,.50,.13)*exp(-thin*430.)*1.15 + vec3(.50,.52,.50)*exp(-pow((thin - .0036)*430., 2.))*.42 + vec3(.13,.34,.78)*exp(-pow((thin - .0070)*210., 2.))*.62)*low*glow;   // amber, pale, then blue as the air thins
 #endif
   vec2 sc = f/(dpr*11.), sg = floor(sc); vec3 st = fract(sin(dot(sg, vec2(12.98, 78.23)))*vec3(43758.5, 9171.3, 2617.7));
   float starR = length(fract(sc) - .2 - .6*st.yz)*11.;
@@ -411,6 +419,8 @@ void main(){
 #endif
   float coast = textureLod(uCoast, eq, max(0., lod-.5)).r - .5;             // + land
   float cpx = coast*2.*16.*(TAU*R/6144.);                                     // px from shore
+  vec2 tq = (eq - uTile.xy)*uTile.zw, te = min(tq, 1. - tq); float near_ = uTileK.x*smoothstep(0., .06, min(te.x, te.y)), tl = lod + uTileK.y;
+  if (near_ > 0.) cpx = mix(cpx, (textureLod(uTileS, tq, max(0., tl - .5)).r - .502)*32.*(TAU*R/6144.)*exp2(-uTileK.y), near_);
   float land = smoothstep(-.7, .7, cpx/dpr*1.4);
 
   // --- surface
@@ -420,24 +430,25 @@ void main(){
   float shelf = smoothstep(-7., 0., coast*32.) * (1.-land);
   sea += vec3(.002,.008,.008)*shelf*shelf;
   sea *= .90 + .20*textureLod(uNoise, eq*vec2(6., 3.), max(0., log2(6.*512./(TAU*R)))).r;   // plankton and swell: no two patches of sea are quite the same blue
-  float past = clamp(log2(TAU*R/6144./sqrt(max(.1, away*away))) - .3, 0., 2.6);        // zoomed in beyond the map's own pixels: carry on with invented detail
+  day *= fine; if (near_ > 0. && land > 0.){ vec3 dt = textureLod(uTileC, tq, max(0., tl - .5)).rgb, dm = textureLod(uTileC, tq, tl + 4.).rgb + .01; dt /= dm; day = mix(day, dm*dm*pow(dt, vec3(2.7)), near_); }   // local contrast up a little: air and tone mapping eat it
+  float past = clamp(log2(TAU*R/6144./sqrt(max(.1, away*away))) - .3 - uTileK.y*near_, 0., 2.6);        // zoomed in beyond the map's own pixels: carry on with invented detail
   if (past > 0. && land > 0.){
     vec2 gp = eq*vec2(360.*max(.2, cos(ll.y/DEG)), 180.); float px = log2(512.*360./(TAU*R)*max(1., away));
     vec2 ga = vec2(-gp.y, gp.x), gb = mat2(.88, .47, -.47, .88)*gp;             // each turned its own way, so no grain shows
     float bump = (textureLod(uNoise, gb*.31, max(0., px - 1.7)).r - .5)*.45 + (textureLod(uNoise, ga*.61 + .37, max(0., px - .7)).r - .5)*.5 + (textureLod(uNoise, gp*.97 + .71, max(0., px)).r - .5)*.5 + (textureLod(uNoise, ga*2.3 + .13, max(0., px + 1.2)).r - .5)*.45;
-    fine *= exp2(bump*past*.85);
+    day *= exp2(bump*past*.85);
   }
-  day *= fine; vec3 ground = day*1.62/(1. + .85*day) + vec3(.005,.009,.015);
+  vec3 ground = day*1.62/(1. + .85*day) + vec3(.005,.009,.015);
   vec3 col = mix(sea, ground, land);
   // Sunlight on the water: a broad sheen with a brighter heart, as wide as the waves are rough.
   float half_ = max(0., dot(normalize(uSun - rd), g0));
   float graze = 1. - max(0., dot(normalize(uSun - rd), uSun)), fres = min(1. + 48.*graze*graze*graze*graze*graze, 14.);   // water mirrors a low sun far better
   #ifdef TILT
-  float glint = pow(half_, 34.)*.050 + pow(half_, 220.)*.075;
+  float glint = pow(half_, 60.)*.055 + pow(half_, 190.)*.120*(.82 + .36*textureLod(uNoise, eq*vec2(26., 13.), max(0., log2(26.*512./(TAU*R)*max(1., away)))).g);
 #else
   float glint = pow(half_, 14.)*.016;                                          // from above, only a faint brightening: a round spot reads as a smudge
 #endif
-  col += vec3(.60,.62,.58)*glint*fres*mix(vec3(1.), vec3(1.30,.78,.40), uNightAmt*(1. - smoothstep(.05, .45, uSun.z)))*(1.-land);
+  col += glint*fres*mix(vec3(.86,1.,1.10), vec3(.86,.49,.22), uNightAmt*(1. - smoothstep(.05, .45, uSun.z)))*(1.-land);   // silver by day, gold at dusk
 
   // --- clouds
 #ifdef TILT

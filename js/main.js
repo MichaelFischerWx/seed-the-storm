@@ -45,7 +45,7 @@ const app = {
     const dive = () => s.globe.ready([hero]).then(() => {
       if (document.body.dataset.screen !== 'home' || s._ms > 40 || reducedMotion()) return;
       if (!s.globe.leanReady()) { this.dive = setTimeout(dive, 300); return; }   // still being built: carry on turning
-      s.beside(hero, s.cam.R > s.h * 2 ? 2600 : 6000, { half: small ? 3.7 : 4.6, turn: 0.022, fy: small ? 0.16 : 0.05, dusk: true });
+      s.globe.land('atl'); s.beside(hero, s.cam.R > s.h * 2 ? 2600 : 6000, { half: small ? 3.7 : 4.6, head: small ? -1.45 : -1.66, turn: 0.014, fy: small ? 0.16 : 0.05, dusk: true });
     }); this.dive = setTimeout(dive, this.been ? 0 : 1600); this.been = true;
     // Warm up round one once the page is quiet, unless the player asked to save data.
     clearTimeout(this.warm); if (!done && !(navigator.connection && navigator.connection.saveData)) this.warm = setTimeout(() => { if (!this.game) { this.ready = Game.daily(this); this.ready.prepare(0).catch(() => {}); } }, 2500);
@@ -86,7 +86,7 @@ function about() {
     <p><b>The storms follow physics.</b> Each one drifts with the real steering winds. Its strength comes from FAST, a model by Kerry Emanuel that follows two things: the wind, and how moist the storm’s core is. Warm water powers the wind. Shear lets outside air into the core, and dry air does the most harm. Strong or slow storms also stir up cold water and weaken themselves. The strongest go through eyewall replacements, and storms that come close steer each other.</p>
     <p><b>We checked it.</b> Grown from the birthplaces of 826 real storms it had not been tuned on, the model’s peak winds matched the real ones with a correlation of 0.70. That is good enough to learn from, and not good enough for real decisions.</p>
     <p><b>The clouds are real, the storms are not.</b> The cloud patterns come from NOAA’s GOES satellites: 55 scenes of real storms, from loose depressions to Category 5. Your device blends, turns and spins them live to match each invented storm’s strength, shear and surroundings, so what you see is a likeness and not a record. Rotation is slowed down so you can follow it, and in views from the side the clouds stand 1.5 times taller than life. The lightning is only for show. The Storm Lab’s inside view is a drawing of what is known about hurricanes, not part of the simulation.</p>
-    <h3>Credits</h3><p>Contains modified Copernicus Climate Change Service information (ERA5). Real storm statistics from IBTrACS. Cloud imagery from NOAA GOES-16, 17 and 18. Land and night imagery from NASA Blue Marble and Black Marble. Coastlines and relief from Natural Earth. Upper-ocean climatology from the NOAA UFS replay. Intensity model after Emanuel (2017), with decay over land after Kaplan and DeMaria (1995).</p>`);
+    <h3>Credits</h3><p>Contains modified Copernicus Climate Change Service information (ERA5). Real storm statistics from IBTrACS. Cloud imagery from NOAA GOES-16, 17 and 18. Land and night imagery from NASA Blue Marble and Black Marble. Regional land: © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium. Coastlines and relief from Natural Earth. Upper-ocean climatology from the NOAA UFS replay. Intensity model after Emanuel (2017), with decay over land after Kaplan and DeMaria (1995).</p>`);
 }
 
 function boot() {

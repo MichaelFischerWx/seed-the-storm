@@ -46,6 +46,9 @@ export function unproject(cam, px, py) {   // straight-down views only
   return { lon: Math.atan2(P[1], P[0]) / RAD, lat: Math.asin(P[2]) / RAD };
 }
 
+/* Regions with a sharper picture of their land (assets/earth/land): west, south, east, north. */
+export const LAND = { gulf: [-100, 18, -77, 38], atl: [-100, 5, -56, 46], epac: [-120, 5, -80, 36], wpac: [104, 0, 147, 46], nio: [48, 3, 102, 32] };
+
 export class Globe {
   constructor(canvas) {
     this.canvas = canvas;
@@ -106,6 +109,7 @@ export class Globe {
     const px = (r, g, b) => new Uint8Array([r, g, b, 255]);
     const one = (c) => { const t = this._tex(gl.TEXTURE_2D, gl.LINEAR, gl.LINEAR, gl.REPEAT, gl.CLAMP_TO_EDGE); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, c); return t; };
     this.tDay = one(px(52, 60, 42)); this.tNight = one(px(0, 0, 0)); this.tCoast = one(px(0, 0, 0)); this.tGround = one(px(128, 0, 0)); this.tMpi = one(px(110, 0, 0));
+    this.tTileC = one(px(0, 0, 0)); this.tTileS = one(px(0, 0, 0)); this.tile = this.tileNext = null;
     this.tEnv = this._tex(gl.TEXTURE_3D, gl.LINEAR, gl.LINEAR, gl.REPEAT, gl.CLAMP_TO_EDGE);
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 128, 0]));
     this.tAir = this._tex(gl.TEXTURE_3D, gl.LINEAR, gl.LINEAR, gl.REPEAT, gl.CLAMP_TO_EDGE);
@@ -179,7 +183,7 @@ export class Globe {
   }
 
   load(base) {
-    this._base = base;
+    this._base = base; const again = this._land; this._land = null; if (again) this.land(again);   // after a lost context
     const gl = this.gl;
     const up = (name, fmt, f, mip) => this._img(f).then(async (im) => {
       const max = gl.getParameter(gl.MAX_TEXTURE_SIZE);
@@ -196,6 +200,25 @@ export class Globe {
     });
     const earth = [up('tDay', 'rgb', 'earth/day.webp', true), up('tCoast', 'r', 'earth/coast.webp', true)]; Promise.allSettled(earth).then(() => { this.painted = true; });
     return Promise.all([...earth, up('tGround', 'r', 'earth/ground.webp', true), up('tNight', 'r', 'earth/night.webp', true), up('tDetail', 'r', 'clouds/detail.webp', true), sky]);
+  }
+
+  /* Bring in the sharper picture of one region's land. It fades in when it arrives; until then,
+   * and on a connection set to save data, the world picture does. */
+  land(name) {
+    if (this._land === name || !LAND[name] || (navigator.connection && navigator.connection.saveData)) return;
+    this._land = name; const gl = this.gl;
+    const up = (im, inner, fmt) => { const t = this._tex(gl.TEXTURE_2D, gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR, gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, inner, fmt, gl.UNSIGNED_BYTE, im); gl.generateMipmap(gl.TEXTURE_2D); return t; };
+    Promise.all([this._img(`earth/land/${name}.webp`), this._img(`earth/land/${name}_c.webp`)]).then(([c, s]) => {
+      if (this._land !== name || this.lost) return; const [w, , e] = LAND[name];
+      if (this.tileNext) { gl.deleteTexture(this.tileNext.c); gl.deleteTexture(this.tileNext.s); }
+      this.tileNext = { box: LAND[name], fine: Math.log2(c.width / (e - w) / (6144 / 360)), c: up(c, gl.RGB8, gl.RGB), s: up(s, gl.R8, gl.RED), at: performance.now() }; c.close && c.close(); s.close && s.close();
+    }).catch(() => { if (this._land === name) this._land = null; });
+  }
+  /* The region in use and how far it shows. An old one fades out before the next fades in. */
+  _tile() {
+    const gl = this.gl, now = performance.now(), n = this.tileNext;
+    if (n) { const k = this.tile ? 1 - (now - n.at) / 400 : 0; if (k > 0) return k; if (this.tile) { gl.deleteTexture(this.tTileC); gl.deleteTexture(this.tTileS); } this.tTileC = n.c; this.tTileS = n.s; this.tile = n; n.at = now; this.tileNext = null; }
+    return this.tile ? Math.min(1, (now - this.tile.at) / 700) : 0;
   }
 
   /* Fetch storm plates (indices into PLATES). Resolves when they are all on the GPU. */
@@ -291,6 +314,7 @@ export class Globe {
     gl.uniform4f(u.uView, vx, vy, R, d); if (T) gl.uniform4f(u.uTilt, Math.cos(tilt), Math.sin(tilt), near, tall); gl.uniformMatrix3fv(u.uRot, false, M); gl.uniform2f(u.uOrg, lens ? 0 : X, lens ? 0 : Y);
     bind(0, gl.TEXTURE_2D, this.tNoise, u.uNoise); bind(1, gl.TEXTURE_3D, this.tEnv, u.uEnv); bind(2, gl.TEXTURE_2D, this.tCoast, u.uCoast); bind(7, gl.TEXTURE_3D, this.tAir, u.uAir);
     bind(3, gl.TEXTURE_2D, T ? this.tLit : this.tCloud, u.uCloud); bind(4, gl.TEXTURE_2D, this.tDay, u.uDay); bind(5, gl.TEXTURE_2D, this.tNight, u.uNight); bind(6, gl.TEXTURE_2D, this.tMpi, u.uMpi); bind(8, gl.TEXTURE_2D, this.tGround, u.uGround);
+    { const k = this._tile(), t = this.tile, [w, s, e, n] = t ? t.box : [0, 0, 1, 1]; bind(9, gl.TEXTURE_2D, this.tTileC, u.uTileC); bind(10, gl.TEXTURE_2D, this.tTileS, u.uTileS); gl.uniform4f(u.uTile, (w + 180) / 360, (90 - n) / 180, 360 / (e - w), 180 / (n - s)); gl.uniform2f(u.uTileK, k * k * (3 - 2 * k), t ? t.fine : 0); }
     gl.uniform4f(u.uEnvT, day, this.envDays ? 1 : 0, 0, 0);
     gl.uniform2f(u.uCloudRes, cw, ch); gl.uniform2f(u.uCloudOrg, 0, foot * q); gl.uniform1f(u.uCloudScale, q);
     gl.uniform1f(u.uIR, o.ir || 0); gl.uniform1f(u.uLayer, o.layer || 0); gl.uniform1f(u.uLayerMix, o.layerMix || 0);

@@ -57,7 +57,7 @@ float dens(vec2 p, float blur){
   float R = mix(uC.x, uC.y, sd), k = clamp((out_ - w*.4)/max(R, 1.), 0., 1.5), zt = top - .25 - 1.1*k + m*.9, thick = mix(8.4*mix(.5, 1., act*uC.z), .9, pow(min(k*1.15, 1.), .50));
   float shield = min(min((zt - z)/.8, (z - zt + thick)/1.5), mix(2., inner, uA.z)) - smoothstep(.80, 1.15, k)*2.4 - (1. - up*act)*1.15;
   // rainbands: towers further out that swell and fade as the spiral turns through the cut
-  float band = -2.; for (int j = 0; j < 3; j++){ float f = float(j), a = swell(f, s), tb = mix(5., 12.2, a*uC.z)*(1. - .11*f); band = max(band, min((11. - abs(r - bandAt(f, s, z)) + m*8.)/8., (tb - z)/1.3) - (1. - smoothstep(.12, .58, a*uC.z*up*mix(.75, 1., uA.x)))*2.8); }
+  float band = -2.; for (int j = 0; j < 3; j++){ float f = float(j), a = swell(f, s), tb = min(mix(5., 12.4, a*uC.z)*(1. - .11*f), uB.y - 2.2) + m*2.6 + (textureLod(uNoise, vec2(p.x/150. - t*.0012, .63 + f*.21), 3.5).r - .5)*3., e = r - bandAt(f, s, z), wd = 14. + 10.*smoothstep(7.5, 1.5, z)*a + (e > 0. ? 20. : 5.)*smoothstep(tb - 2.6, tb - .5, z)*smoothstep(7., 10., tb); band = max(band, min((wd - abs(e) + m*13.)/8., (tb - z)/1.3) - (1. - smoothstep(.12, .58, a*uC.z*up*mix(.75, 1., uA.x)))*2.8); }
   float d = max(max(core, shield), band);
   // fair-weather cloud near the sea, and the low deck in the floor of the eye
   float puff = min((texture(uNoise, vec2(p.x/230. - t*.0014, .31)).r - .53)*9., min((z - .6)/.3, (1.7 + m*2.4 - z)/.6)); d = max(d, puff*mix(.45, .9, uC.z));
@@ -83,10 +83,10 @@ void main(){
     // the far side of the eyewall, turning, seen through the eye
     float x = X/max(ri, 1.), in_ = uA.z*smoothstep(1.24, 1.08, abs(x));
     if (in_ > .001){
-      float an = asin(clamp(x, -.9999, .9999)), rim = top - .3 + (texture(uNoise, vec2(an*.16 + t*.010, .4)).r - .5)*2.6;
-      vec2 u = vec2(an*.085 + t*.006 - z*.0035, z*ve/390.); float n = texture(uNoise, u).g*.55 + texture(uNoise, u*2.3).g*.3 + texture(uNoise, u*5.).a*.15, n2 = texture(uNoise, u + vec2(-.006, .009)).g*.55 + texture(uNoise, u*2.3 + vec2(-.012, .018)).g*.3 + .075;
-      float lit = (.34 + .40*smoothstep(-1., .9, x))*(.30 + .95*smoothstep(-2., 14., z))*(1. + (n - n2)*1.9); vec3 w = mix(vec3(.17, .245, .34), vec3(1., .985, .955), clamp(lit*(.60 + .75*n), 0., 1.));
-      c = mix(c, w, in_*smoothstep(rim + .25, rim - .45, z + (n - .5)*1.6)); c += vec3(.10, .04, .0)*in_*smoothstep(4., 9., z)*smoothstep(15., 10., z)*g;
+      float an = asin(clamp(x, -.9999, .9999)), rim = top*mix(1. - .42*uA.y, 1., smoothstep(-1., .75, x)) - .3 - 1.6*uA.y + (texture(uNoise, vec2(an*.16 + t*.010, .4)).r - .5)*2.6;
+      vec2 u = vec2(an*.050 + t*.006 - z*.0045, z*ve/330. + an*.012); float n = texture(uNoise, u).g*.55 + texture(uNoise, u*2.3).g*.3 + texture(uNoise, u*5.).a*.15, n2 = texture(uNoise, u + vec2(-.006, .009)).g*.55 + texture(uNoise, u*2.3 + vec2(-.012, .018)).g*.3 + .075;
+      float lit = (.34 + .40*smoothstep(-1., .9, x))*(.30 + .95*smoothstep(-2., 14., z))*(1. + (n - n2)*1.15); vec3 w = mix(vec3(.17, .245, .34), vec3(1., .985, .955), clamp(lit*(.60 + .75*n), 0., 1.));
+      in_ *= smoothstep(rim + .25, rim - .45, z + (n - .5)*1.6); c = mix(c, w, in_); c += vec3(.10, .04, .0)*in_*smoothstep(4., 9., z)*smoothstep(15., 10., z)*g;
     }
     // rain under the towers, leaning with the wind
     float side = mix(1. - .86*uA.y, 1., smoothstep(-34., 26., X)), w = wide(z), wet = smoothstep(-2., 7., r - ri)*smoothstep(w + 34., w - 6., r - ri)*side;
@@ -139,15 +139,18 @@ export class Slice {
     gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.BLEND);
   }
 
+  /* Rainband j on side s as the shader draws it: distance out (km) at height z, and how grown it is. */
+  _band(j, s, z = 3.6) { const g = this.g, t = this.t; return { r: g.rm + 58 + j * 46 + 6 * Math.sin(t * 0.05 + j * 2.1 + s) + z * 1.1, a: 0.64 + 0.36 * Math.sin(t * 0.1 + j * 2.4 + s * 1.3) }; }
+
   // ---- parcels of air ------------------------------------------------------
   _new(a, first) {
     const g = this.g, m = this.m, x = Math.random(), s = Math.random() < 0.5 + 0.42 * g.lop ? 1 : -1; a.q = Math.random(); a.w = Math.random(); a.s = s; a.trail = []; a.age = 0; a.up = 0;
     a.kind = g.dry > 0.25 && x < 0.24 * g.dry ? 'dry' : g.eye > 0.4 && x > 0.88 ? 'eye' : x > 0.74 && g.moist > 0.35 ? 'band' : 'main';
-    if (a.kind === 'eye') { a.r = (a.q - 0.5) * 1.1; a.z = lerp(5, 13.4, a.w); return a; }
+    if (a.kind === 'eye') { a.r = (a.q - 0.5) * 1.1; a.z = lerp(4, g.top * (1 - 0.42 * g.lop) - 1.6, a.w); return a; }
     a.r = m.half * (1.02 + 0.3 * a.q) + 10; a.z = 0.16 + 0.75 * a.w; a.phase = 0;
     if (a.kind === 'dry') { a.s = Math.random() < 0.72 ? -1 : 1; a.z = 4 + 3.2 * a.w; }
     if (first) { a.r = lerp(g.rm + 30, a.r, Math.random()); }
-    if (a.kind === 'band') a.stop = g.rm + 58 + 46 * Math.floor(a.q * 2.99);
+    if (a.kind === 'band') { a.j = Math.floor(a.q * 2.99); a.k = (a.w - 0.5) * 12; const b = this._band(a.j, s); if (b.a * g.moist < 0.6 || (s < 0 && g.lop > 0.35)) a.kind = 'main'; else if (!first) a.r = Math.max(a.r, b.r + 40); }
     return a;
   }
   _move(a, dt) {
@@ -160,11 +163,11 @@ export class Slice {
     }
     const top = topOf(g, s) - 0.9 - 1.5 * a.q;
     if (a.phase === 0) {
-      a.r -= sec * (12 + 34 * i * (0.5 + 0.5 * smooth(150, 40, a.r))) * go; const lim = a.kind === 'band' ? a.stop : rin(g, 0) + 3 + a.q * wide(g, 0) * 0.62;
+      a.r -= sec * (12 + 34 * i * (0.5 + 0.5 * smooth(150, 40, a.r))) * go; const lim = a.kind === 'band' ? this._band(a.j, s, 0).r + a.k : rin(g, 0) + 3 + a.q * wide(g, 0) * 0.62;
       if (a.r < lim) { a.phase = 1; a.z0 = a.z; }
     } else if (a.phase === 1) {
-      a.z += sec * (1.1 + 2.7 * i) * go * (a.kind === 'band' ? 0.7 : 1); a.r = a.kind === 'band' ? a.stop + a.z * 1.1 : rin(g, a.z) + 3 + a.q * wide(g, a.z) * 0.62; a.up = clamp(a.z / top);
-      if (a.z > (a.kind === 'band' ? top * 0.72 : top)) a.phase = 2;
+      a.z += sec * (1.1 + 2.7 * i) * go * (a.kind === 'band' ? 0.7 : 1); a.r = a.kind === 'band' ? this._band(a.j, s, a.z).r + a.k : rin(g, a.z) + 3 + a.q * wide(g, a.z) * 0.62; a.up = clamp(a.z / top);
+      if (a.z > (a.kind === 'band' ? Math.min(lerp(5, 12.4, this._band(a.j, s).a * g.moist) * (1 - 0.11 * a.j), g.top - 2.2) - 1.8 : top)) a.phase = 2;
     } else { a.r += sec * (16 + 30 * i) * go; a.z -= sec * 0.06; a.out = (a.out || 0) + dt; if (a.r > Math.min((s > 0 ? g.right : g.left) + g.rm + 25, this.m.half * 1.5) || g.land > 0.8 && a.out > 1500) { a.out = 0; return false; } }
     a.x = off(g, a.z) + s * a.r; return true;
   }
@@ -194,12 +197,16 @@ export class Slice {
     const g = this.g, m = this.m; if (!g || !m) return null; const R = (s, r, z) => this.px(off(g, z) + s * r, z), h = m.half;
     switch (id) {
       case 'eye': return g.eye > 0.45 ? this.px(off(g, 8), 8) : null;
-      case 'wall': return g.i > 0.12 && g.act > 0.45 ? R(1, rin(g, 6) + wide(g, 6) * 0.62, 6) : null;
+      case 'wall': return g.eye > 0.35 && g.act > 0.45 ? R(1, rin(g, 6) + wide(g, 6) * 0.62, 6) : null;
+      case 'tow': return g.eye <= 0.35 && g.act > 0.3 ? R(1, rin(g, 7) * 0.45, 7) : null;                  // before there is an eye
       case 'to': return g.i > 0.3 && g.land < 0.6 && this.stage.w > 899 ? R(-1, rin(g, 1.2) + 9, 1.5) : null;
       case 'from': return g.i > 0.3 && g.land < 0.6 && this.stage.w > 899 ? R(1, rin(g, 1.2) + 9, 1.5) : null;
       case 'in': return this.px(-h * 0.70, 0.55);
       case 'out': return R(1, Math.min(g.right * 0.62 + g.rm, h * 0.80), topOf(g, 1) - 1.9);
-      case 'band': { if (g.moist < 0.45 || g.i < 0.08) return null; const far = R(1, g.rm + 58 + 46 + 5, 4.6); return far.x < this.stage.frame.x + this.stage.frame.w - 90 ? far : R(1, g.rm + 58 + 5, 4.6); }
+      case 'band': {                                                                                        // the tallest one in view, kept until it fades
+        if (g.moist < 0.45 || g.i < 0.08) return null; const seen = (j) => this._band(j, 1).r / m.kx + m.cx < this.stage.frame.x + this.stage.frame.w - 60, up = (j) => (seen(j) ? this._band(j, 1).a : 0);
+        if (this._bl == null || up(this._bl) < 0.5) this._bl = [0, 1, 2].reduce((a, j) => (up(j) > up(a) ? j : a), 0); return up(this._bl) > 0.42 ? R(1, this._band(this._bl, 1).r + 4, 3.6) : null;
+      }
       case 'dry': return g.dry > 0.35 ? this.px(-h * 0.66, 5.2) : null;
       case 'warm': return g.land < 0.45 && g.cool < 0.42 && g.heat > 0.3 ? { ...this.px(h * 0.42, 0), y: m.sea + m.deep * 0.34 } : null;
       case 'cold': return g.land < 0.45 && g.cool >= 0.42 ? { ...this.px(-h * 0.05, 0), y: m.sea + m.deep * 0.42 } : null;

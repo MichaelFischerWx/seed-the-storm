@@ -112,9 +112,10 @@ second time for this (`#define TILT`). One pass works out how much sun every clo
 each line of sight goes down through the cloud and adds up what it passes, so tall towers are solid,
 cirrus is a veil you can see through, and edges are soft. Cloud heights come from the satellite
 temperatures and are **stretched 1.5 times**, because at true scale a hurricane is as thin as a coin.
-The sun stands low in the west: clouds cast real shadows across each other, hollows such as the eye
-see less of the sky, the water mirrors the sun by the Fresnel law, and the horizon turns orange
-where the sun is setting. A last pass, `LENS`, treats the picture as a camera would: it smooths the hard
+The sun stands low in the west, and on the home screen and in the reveal the camera looks toward it: clouds cast
+real shadows across each other, hollows such as the eye see less of the sky, the water mirrors the sun by the
+Fresnel law, and the horizon turns amber, then pale, then blue where the sun is setting. Tall cloud near the camera
+gets generated domes, patchy as in photographs from orbit; that relief is finer than the satellite pictures and is not data. A last pass, `LENS`, treats the picture as a camera would: it smooths the hard
 outlines of tall cloud, lets the brightest parts glow a little, and softens the far, hazy edge. Devices
 that cannot keep up skip it. At dusk tall clouds
 now and then flicker with lightning; that part is decoration, and it is off for people who prefer
@@ -148,7 +149,9 @@ Air is stretched about ten times in height, and the sea much more. Parcel speeds
   The equations, the ocean term and h, ε and κ are as published. Four things are not: `χ`
   varies with humidity (1.55 at 60%, where the paper uses a constant 2.2), the exchange
   coefficient is 1.05 × 10⁻³ rather than 1.2 × 10⁻³, the pack's potential intensity is scaled
-  by 1.35, and shear has a floor of 1.6 m/s. Those were set by the fit described below.
+  by 1.35, and shear has a floor of 1.6 m/s. Those were set by the fit described below. A fifth was not fitted:
+  above 22 kt of shear the incoming air counts as progressively drier than it is, up to the dryness of 67%
+  humidity at 48 kt. Without it, a storm in saturated air would shrug off any shear at all. It leaves the scores below unchanged.
 - **Eyewall replacement.** After 20 to 60 hours at 100 kt or more in under 20 kt of shear, a
   second eyewall forms and for 36 hours cuts the storm's heat supply, by up to 35%. The
   waiting time is drawn from the storm's birthplace, so when it happens is luck, as it nearly
@@ -226,7 +229,14 @@ pack works for testing. Point elsewhere with `window.SEEDSTORM_DATA = { base: 'h
 `assets/earth/` is built by `migrate/build_earth.py` from NASA Blue Marble, NASA Black
 Marble, and Natural Earth coastlines and shaded relief. Land color is stored small and fine
 detail in one extra channel, much as a JPEG does it. The sea is painted as it looks from
-space, an even dark blue with turquoise only over the shallowest banks. `assets/clouds/` and `js/gfx/plates.js` are built by
+space, an even dark blue with turquoise only over the shallowest banks.
+
+`assets/earth/land/` holds a sharper picture of the land around each ocean (1.3 to 2.9 km per pixel) with its own coastline,
+built by `migrate/build_land.py` from the ESA WorldCover 2021 Sentinel-2 composite and matched in tone to
+the world picture. A round fetches only the one it needs (about 0.4 MB), after it has started, and it fades in. Devices
+set to save data keep the world picture.
+
+`assets/clouds/` and `js/gfx/plates.js` are built by
 `migrate/build_clouds.py`, which reads the GOES archives on Amazon S3 directly.
 
 ## Leaderboard (optional)
@@ -243,6 +253,7 @@ Contains modified Copernicus Climate Change Service information (ERA5), partly b
 WeatherBench 2 (Google Research). Upper-ocean climatology from the
 [NOAA UFS replay](https://psl.noaa.gov/data/ufs_replay/) (NOAA PSL, CC BY 4.0). IBTrACS from
 NOAA NCEI, storm names from HURDAT2. Cloud imagery from NOAA GOES-16, 17 and 18, in the
-public domain. Blue Marble and Black Marble from NASA. Coastlines and
+public domain. Blue Marble and Black Marble from NASA. Regional land: © ESA WorldCover project 2021 / Contains
+modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium (CC BY 4.0). Coastlines and
 relief from Natural Earth. Typeface:
 Archivo, under the SIL Open Font License (`assets/fonts/OFL.txt`).

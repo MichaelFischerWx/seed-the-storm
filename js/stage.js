@@ -22,7 +22,7 @@ export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)'
 
 /* Rough GPU budget. Phones get fewer pixels per point; the adaptive quality
  * loop then trims further if frames still run long. */
-export const HEAD = 0.65;   // beside a storm the camera looks north-east, away from the evening sun
+export const HEAD = 0.65, SUNWARD = -1.35;   // beside a storm the camera looks north-east, away from the evening sun; or west, with the sun on the water and the towers edged in light
 export const SUN = [-0.62, 0.42, 0.66], LOW_SUN = [-0.89, 0.13, 0.44], DUSK = [-0.954, 0.256, 0.156];   // east, north, up: morning on the map; late afternoon and sunset beside a storm
 const MOBILE = matchMedia('(pointer: coarse)').matches;
 const MAX_DPR = MOBILE ? 1.75 : 1.5;

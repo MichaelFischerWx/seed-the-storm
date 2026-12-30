@@ -3,7 +3,7 @@ import { loadClimo } from './sim/era5.js';
 import { integrate, whatIf, headingAt, kt5, catIndex, RACE_DAYS, landFraction, draw } from './sim/model.js';
 import { BASINS, MONTHS, MON, rng, dealRound, seasonOf, isWarmOcean, grid3, sizeOf } from './sim/deal.js';
 import { facts, fate, whyWinner, whyShort, events, strength } from './sim/story.js';
-import { stormAt, reducedMotion, SUN } from './stage.js';
+import { stormAt, reducedMotion, SUN, SUNWARD } from './stage.js';
 import { cloudsOf } from './gfx/look.js';
 import { raceChart } from './ui/chart.js';
 import { scoreRound, rankFor, maxScore, dailyRounds, todayUTC, yesterday, RECON, RECON_PTS } from './score.js';
@@ -133,7 +133,7 @@ export class Game {
   // ---- 1. brief + forecast ---------------------------------------------------
   brief() {
     const { app, stage, R } = this, { storms, basin, env } = R;
-    app.screen('brief'); this.bar(); this.pick = -1; this.call = 0; this.useDouble = false; this.dayTo = 0; this.flown = this.flown && this.flown.i === this.i ? this.flown : { i: this.i, set: new Set() };
+    app.screen('brief'); stage.globe.land(basin.key); this.bar(); this.pick = -1; this.call = 0; this.useDouble = false; this.dayTo = 0; this.flown = this.flown && this.flown.i === this.i ? this.flown : { i: this.i, set: new Set() };
     const now = storms.map((s) => ({ p: s.track[2], h: headingAt(env, env.start, s.seed.lat, s.seed.lon, storms.filter((q) => q !== s).map((q) => ({ ...q.seed, v: 35 }))) }));
     $('#panel').classList.remove('open'); $('#panel').innerHTML = `
       <button class="grab" aria-label="Show more of the map"></button><div class="head"><h2>Which storm will grow the strongest?</h2><p class="sub"><span id="stamp"></span>. Low shear, moist air and a high ocean limit help storms grow. Winds are in knots (kt).</p></div>
@@ -178,7 +178,7 @@ export class Game {
   // ---- 2. the race -----------------------------------------------------------
   race(opts = {}) {
     const { app, stage, R } = this, { storms, basin, F } = R, solo = storms.length === 1;
-    if (!solo) this.prepare2(); stage.globe.lean(true); app.screen('race'); stage.setMode('sat'); stage.wind = false;
+    if (!solo) this.prepare2(); stage.globe.lean(true); app.screen('race'); stage.globe.land(basin.key); stage.setMode('sat'); stage.wind = false;
     const life = Math.max(...storms.map((s) => s.track.length - 1)), lastPeak = Math.max(...storms.map((s) => s.peakHr));
     const end = Math.min(RACE_DAYS * 24, Math.max(lastPeak + 30, Math.min(life + 6, lastPeak + 96)));
     $('#panel').innerHTML = `<div class="lanes n${storms.length}">${storms.map((s, i) => `<div class="lane ${i === this.pick && !solo ? 'mine' : ''}" data-i="${i}" style="--c:${STORM[s.i]}"><div class="win"></div>
@@ -243,7 +243,7 @@ export class Game {
     this.veil = { k: 0, who: new Set(R.storms.map((s, i) => i).filter((i) => { const q = stormAt(R.storms[i], w.peakHr), t = w.track[w.peakHr]; return R.storms[i] !== w && q.v > Math.max(40, 0.45 * v) && Math.hypot(q.lat - t.lat, (((q.lon - t.lon + 540) % 360) - 180) * Math.cos((t.lat * Math.PI) / 180)) < 17; })) };
     // Dive from the map to a window seat beside the storm, then circle it slowly.
     const top = w.track[w.peakHr], tall = stage.h > stage.w;
-    stage.beside({ lon: top.lon, lat: top.lat, size: w.size }, 2300, { tilt: tall ? 0.98 : 1.13, turn: 0.09, fy: tall ? -0.14 : 0.04 });
+    stage.beside({ lon: top.lon, lat: top.lat, size: w.size }, 2300, { tilt: tall ? 0.98 : 1.13, turn: 0.09, head: SUNWARD, fy: tall ? -0.14 : 0.04 });
     let hr = stage.view.day * 24, t = 0, gone = false, said = 35; const n = $('#panel .kt b'), word = $('#panel .ct span'), climb = solo ? 1500 : 2900, next = () => { if (gone) return; gone = true; removeEventListener('pointerdown', next); removeEventListener('keydown', next); stage.sizeBoost = null; if (!this.over) done(); };
     setTimeout(() => { if (!gone) { addEventListener('pointerdown', next); addEventListener('keydown', next); } }, 500);   // any tap or key moves on
     stage.onTick = (dt) => {

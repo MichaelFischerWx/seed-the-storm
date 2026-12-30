@@ -28,7 +28,7 @@ export function platesFor(s) {
   const v = s.v, w = {}, add = (k, x) => { if (x > 0) w[k] = (w[k] || 0) + x; };
   let i = 0; while (i < 3 && v > LEVELS[i + 1][1]) i++;
   const t = smooth(LEVELS[i][1], LEVELS[i + 1][1], v), dry = clamp((0.48 - (s.m == null ? 0.6 : s.m)) / 0.28, 0, 1);
-  const felt = smooth(13, 29, (s.felt == null ? s.shear || 0 : s.felt) + dry * 7) * (1 - 0.7 * smooth(98, 132, v)), et = smooth(36, 45, Math.abs(s.lat || 0)) * 0.92;
+  const felt = smooth(13, 29, (s.felt == null ? s.shear || 0 : s.felt) + dry * 7) * (1 - 0.7 * smooth(98, 132, v) * (1 - 0.85 * smooth(28, 42, s.felt == null ? s.shear || 0 : s.felt))), et = smooth(36, 45, Math.abs(s.lat || 0)) * 0.92;
   const dying = smooth(0.3, 0.7, s.decay || 0) * (1 - smooth(48, 78, v));
   for (const [k, x] of [[LEVELS[i][0], 1 - t], [LEVELS[i + 1][0], t]]) {
     const y = x * (1 - et) * (1 - dying);
@@ -55,7 +55,7 @@ export function cloudsOf(s, brief) {
  *      seed, cast, size, ring 0..1 progress of an eyewall replacement (-1 if none), eye width x }  */
 export function stormLook(s) {
   const v = s.v, V = clamp(v / 160, 0, 1.1), decay = s.decay || 0, shear = s.felt == null ? s.shear || 0 : s.felt;
-  const felt = clamp((shear - 9) / 30, 0, 1) * (1 - 0.45 * smooth(70, 140, v));
+  const felt = clamp((shear - 9) / 30, 0, 1) * (1 - 0.45 * smooth(70, 140, v) * (1 - smooth(28, 42, shear)));
   const q = s.ring >= 0 ? s.ring : -1, turn = smooth(0.7, 1, q), eye = (s.eye || 1) * (1 + 0.65 * turn);
   const clear = smooth(74, 112, v) * (1 - 0.8 * felt) * (1 - decay) * (1 - 0.45 * smooth(0.25, 0.5, q) * (1 - turn));
   const lean = s.lean == null ? s.dir || 0 : s.lean, size = s.size || 1;
