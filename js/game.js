@@ -90,20 +90,28 @@ export class Game {
       <div class="legend" hidden></div>
       ${outlook ? `<label class="out"><span>Now</span><input type="range" min="0" max="7" step="1" value="0" aria-label="Forecast day for the map"><output>Now</output></label>` : ''}`;
     // The legend takes room from the map on phones, so re-aim when it comes and goes.
-    const fit = () => { const h = stage.frame.h; this.app.settle(); if (Math.abs(h - stage.frame.h) > 4 && stage.aim && !stage.free && !stage.trip) stage.fly(stage.aim, 350); };
     const paint = () => {
       const m = stage.mode || 'sat', o = $('.out', t); if (o) o.hidden = m !== 'shear' && m !== 'air' && !stage.wind; $$('[data-l]', t).forEach((b) => b.setAttribute('aria-checked', b.dataset.l === m));
       $('#wind').setAttribute('aria-pressed', stage.wind);
-      const L = $('.legend', t); L.hidden = m === 'sat'; queueMicrotask(fit);
-      L.innerHTML = m === 'shear' ? `<b>Wind shear</b><i style="background:${gradient(shearColor, 0, 46)}"></i><span><em>0 kt, helps storms</em><em>45+, kills them</em></span>`
-        : m === 'air' ? `<b>Humidity, 4 km up</b><i style="background:${gradient(airColor, 20, 88)}"></i><span><em>20%, too dry</em><em>90%, ideal</em></span>`
-        : m === 'ocean' ? `<b>Strongest storm possible</b><i style="background:${gradient(heatColor, 40, 176)}"></i><span><em>40 kt</em><em>Cat 3</em><em>175 kt</em></span>`
-          : m === 'ir' ? `<b>Cloud-top temperature</b><i style="background:linear-gradient(90deg,#1c1c1c,#ccc 48%,#1a80db 50%,#0d2b8c 58%,#0f9e47 65%,#f5e629 74%,#ed2914 83%,#33050a 90%,#eee)"></i><span><em>warm sea</em><em>−80 °C, tallest storms</em></span>` : '';
+      const L = $('.legend', t); L.hidden = m === 'sat'; queueMicrotask(() => this.fit());
+      L.innerHTML = m === 'shear' ? `<b>Wind shear</b><i style="background:${gradient(shearColor, 0, 46)}"></i><span><em>0 kt, helps<span class="lg"> storms</span></em><em>45+, kills<span class="lg"> them</span></em></span>`
+        : m === 'air' ? `<b>Humidity, 4 km up</b><i style="background:${gradient(airColor, 20, 88)}"></i><span><em>20%, <span class="lg">too </span>dry</em><em>90%, ideal</em></span>`
+        : m === 'ocean' ? `<b>Strongest storm possible</b><i style="background:${gradient(heatColor, 40, 176)}"></i><span><em>40 kt</em><em><span class="lg">Cat 3</span><span class="sm">storm limit</span></em><em>175 kt</em></span>`
+          : m === 'ir' ? `<b>Cloud-top temperature</b><i style="background:linear-gradient(90deg,#1c1c1c,#ccc 48%,#1a80db 50%,#0d2b8c 58%,#0f9e47 65%,#f5e629 74%,#ed2914 83%,#33050a 90%,#eee)"></i><span><em>warm sea</em><em>−80 °C, <span class="lg">tallest</span><span class="sm">tall</span> storms</em></span>` : '';
     };
-    t.onclick = (e) => { const b = e.target.closest('[data-l]'); if (b) { stage.setMode(b.dataset.l); this.looked = true; paint(); } if (e.target.closest('#wind')) { stage.wind = !stage.wind; paint(); } };
+    t.onclick = (e) => { const b = e.target.closest('[data-l]'); if (b) { stage.setMode(b.dataset.l); this.looked = true; paint(); if (document.body.dataset.screen === 'brief') cue(); } if (e.target.closest('#wind')) { stage.wind = !stage.wind; paint(); } };
     const o = $('.out input', t);
     if (o) o.oninput = () => { this.dayTo = +o.value; const d = new Date(+this.R.date + o.value * 864e5); $('.out output', t).textContent = +o.value ? `+${plural(+o.value, 'day')}` : 'Now'; this.stamp(d); };
     this.paintTools = paint; paint();
+  }
+  /* The map gives and takes room as the legend and the sheet below it change, so re-aim. */
+  fit(ms = 350) { const { stage } = this, h = stage.frame.h; this.app.settle(); if (Math.abs(h - stage.frame.h) > 4 && stage.aim && !stage.free) stage.fly(stage.aim, ms); }
+  /* Phones: the forecast controls slide up once a storm is picked. Until then the map has the room. */
+  sheet(open) {
+    const p = $('#panel'), was = p.getBoundingClientRect().top; if (p.classList.contains('open') === open) return;
+    p.classList.toggle('open', open); const dy = was - p.getBoundingClientRect().top; if (Math.abs(dy) < 2) return;
+    if (!reducedMotion()) for (const e of [p, $('#tools')]) e.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    this.fit(420);
   }
   stamp(d, names = MONTHS) { const s = $('#stamp'); if (s) s.textContent = `${d.getUTCDate()} ${names[d.getUTCMonth() + 1]} ${d.getUTCFullYear()}`; }
   poses(hr, storms = this.R.storms.concat(this.R.extra || [])) {
@@ -119,11 +127,12 @@ export class Game {
     const { app, stage, R } = this, { storms, basin, env } = R;
     app.screen('brief'); this.bar(); this.pick = -1; this.call = 0; this.useDouble = false; this.dayTo = 0; this.flown = this.flown && this.flown.i === this.i ? this.flown : { i: this.i, set: new Set() };
     const now = storms.map((s) => ({ p: s.track[2], h: headingAt(env, env.start, s.seed.lat, s.seed.lon, storms.filter((q) => q !== s).map((q) => ({ ...q.seed, v: 35 }))) }));
-    $('#panel').innerHTML = `
-      <div class="head"><h2>Which storm will grow the strongest?</h2><p class="sub"><span id="stamp"></span>. <span class="lg">Real weather, invented storms. </span>The race runs up to 15 days.</p></div>
+    $('#panel').classList.remove('open'); $('#panel').innerHTML = `
+      <button class="grab" aria-label="Show more of the map"></button><div class="head"><h2>Which storm will grow the strongest?</h2><p class="sub"><span id="stamp"></span>. <span class="lg">Real weather, invented storms. </span>The race runs up to 15 days.</p></div>
       <div class="storms" role="radiogroup" aria-label="Pick a storm"><div class="cols" aria-hidden="true"><span></span><span>Shear</span><span>Humidity</span><span>Ocean limit</span><span>Moving</span></div>
         ${storms.map((s, i) => `<button role="radio" aria-checked="false" class="storm" data-i="${i}" style="--c:${STORM[i]}"><span class="who"><span class="badge">${s.letter}</span><b>${esc(s.name)}</b></span>
           <span class="m"><i style="background:${shearColor(now[i].p.shear)}"></i>${Math.round(now[i].p.shear)} kt</span><span class="m"><i style="background:${airColor(now[i].p.rh)}"></i>${Math.round(now[i].p.rh)}%</span><span class="m"><i style="background:${heatColor(now[i].p.mpi)}"></i>${Math.round(now[i].p.mpi / 5) * 5} kt</span><span class="m">${compass(now[i].h.dir)} ${Math.round(now[i].h.kt)} kt</span></button>`).join('')}</div>
+      <p class="tap"></p>
       <button class="btn recon" disabled>${icon('plane')}<span></span></button>
       <fieldset class="call" disabled><legend>How strong will it get?</legend><div role="radiogroup" aria-label="Peak category">${CALLS.map((c, k) => `<button role="radio" aria-checked="false" data-c="${k + 1}" style="--k:${CAT[k + 1]}">${c}</button>`).join('')}</div></fieldset>
       <div class="go">${this.double ? `<button class="tog dbl" aria-pressed="false" title="Double this round's points. One use per game.">${icon('star')}<span>Double points</span></button>` : ''}<button class="btn primary lock" disabled>Pick a storm</button></div>`;
@@ -137,18 +146,21 @@ export class Game {
       $$('[data-c]').forEach((b) => b.setAttribute('aria-checked', +b.dataset.c === this.call));
       const rb = $('.recon'); rb.disabled = !s || done || !left; $('span', rb).textContent = !s ? `Recon flights: ${left} left this game` : done ? `Recon shows ${s.name}'s next 5 days` : left ? `Fly recon: see ${s.name}'s next 5 days (${left} left)` : 'No recon flights left';
       $('.call').disabled = !s; $('.call legend').textContent = s ? `How strong will ${s.name} get?` : 'How strong will it get?';
+      $('.tap').textContent = s ? `Tap ${s.name} again to finish your forecast.` : 'Check the map layers, then tap a storm.';
       const lb = $('.lock'); lb.disabled = !s || !this.call; lb.textContent = !s ? 'Pick a storm' : !this.call ? 'Call its peak' : 'Lock in forecast';
       stage.tracks = [...this.flown.set].map((i) => ({ pts: storms[i].track, upto: 120, color: STORM[i], width: 3, ticks: true, labels: true }));
     };
-    const choose = (i) => { this.pick = i; ui(); };
+    let near = false; const choose = (i) => { if (near && i !== this.pick) { near = false; stage.fly(this.home, 700); } this.pick = i; ui(); this.sheet(true); }; $('.grab').onclick = () => this.sheet(false);
     $$('.storm').forEach((b) => { b.onclick = () => choose(+b.dataset.i); }); this.mk.forEach((m) => { m.el.onclick = () => choose(m.i); });
     $$('[data-c]').forEach((b) => { b.onclick = () => { this.call = +b.dataset.c; ui(); }; });
-    $('.recon').onclick = () => { this.recon--; this.flown.set.add(this.pick); track('recon', { round: this.i + 1 }); ui(); stage.fly({ points: storms[this.pick].track.slice(0, 121).filter((_, k) => k % 12 === 0).concat(around), pad: 16, max: this.home.max }, 900); };
+    $('.recon').onclick = () => { this.recon--; this.flown.set.add(this.pick); track('recon', { round: this.i + 1 }); ui();
+      const path = storms[this.pick].track.slice(0, 121).filter((_, k) => k % 12 === 0), phone = innerWidth < 900; near = phone;
+      stage.fly(phone ? { points: path.flatMap((q) => [{ lat: q.lat + 3, lon: q.lon + 3 }, { lat: q.lat - 3, lon: q.lon - 5 }]), pad: 12, max: 14 } : { points: path.concat(around), pad: 16, max: this.home.max }, 900); };
     const db = $('.dbl'); if (db) db.onclick = () => { this.useDouble = !this.useDouble; db.setAttribute('aria-pressed', this.useDouble); };
     $('.lock').onclick = () => this.race();
     arrows($('.storms')); arrows($('.call'));
     stage.onTick = (dt) => { stage.view.day += (this.dayTo - stage.view.day) * (1 - Math.exp(-dt / 220)); };
-    ui(); if (this.i === 0 && !store.get().tipped) { store.set({ tipped: 1 }); cue('Try Shear, Humidity and Ocean first', innerWidth < 900 ? '' : 'They show what each storm is heading into'); clearTimeout(this.tip); this.tip = setTimeout(() => { const c = $('.cue'); if (c && document.body.dataset.screen === 'brief') c.classList.remove('on'); }, 6500); }
+    ui(); if (this.i === 0 && !store.get().tipped && innerWidth >= 900) { store.set({ tipped: 1 }); cue('Try Shear, Humidity and Ocean first', 'They show what each storm is heading into'); clearTimeout(this.tip); this.tip = setTimeout(() => { const c = $('.cue'); if (c && document.body.dataset.screen === 'brief') c.classList.remove('on'); }, 6500); }
   }
 
   // ---- 2. the race -----------------------------------------------------------

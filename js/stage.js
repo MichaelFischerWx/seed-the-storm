@@ -235,7 +235,7 @@ export class Stage {
 
   /* marks: [{ el, lat, lon, dx, dy }] — DOM pinned to the globe. */
   _place() {
-    const f = this.frame, put = [], badge = this.w < 900 ? 24 : 28, h = badge / 2;
+    const f = this.frame, badge = this.w < 900 ? 24 : 28, h = badge / 2;
     // Badges stand clear of the cloud they name: further out as the storm fills more of the screen.
     const off = Math.max(badge * 0.72, Math.min(this.w < 900 ? 34 : 62, this.degPx * 2.1)); this.marksEl.style.setProperty('--d', `${off.toFixed(1)}px`);
     for (const m of this.marks) {
@@ -243,14 +243,16 @@ export class Stage {
       m.el.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px)`;
       m.el.classList.toggle('off', out && !m.always);
       if (!m.name) continue;
-      // Names sit right of the badge, and swap sides to avoid the edge or a neighbour.
+      // Names sit right of the badge, or move left, below or above to avoid the edge or a neighbour.
       if (!m.w) m.w = m.name.offsetWidth + 6;
-      const x = p.x - off, y = p.y - off, L = [x - h - m.w, x - h], R = [x + h, x + h + m.w];
-      const hit = ([a, b]) => (a < f.x + 2 || b > f.x + f.w - 2 ? 9 : 0)
-        + this.marks.filter((q) => q !== m && q.at && Math.abs(q.at.y - y) < badge && q.at.x - h < b && q.at.x + h > a).length * 2
-        + put.filter((q) => Math.abs(q.y - y) < 20 && q.a < b && q.b > a).length;
-      m.at = { x, y }; const l = hit(L), r = hit(R); m.flip = m.flip ? l <= r : l < r;
-      const s = m.flip ? L : R; put.push({ a: s[0], b: s[1], y }); m.el.classList.toggle('flip', !!m.flip);
+      const x = p.x - off, y = p.y - off, w = m.w / 2; m.at = { x, y };
+      const sides = [['', x + h + w, y], ['flip', x - h - w, y], ['below', x, y + h + 10], ['above', x, y - h - 10]];
+      const cost = ([side, cx, cy], k) => (cx - w < f.x + 2 || cx + w > f.x + f.w - 2 || cy < f.y + 8 || cy > f.y + f.h - 8 ? 9 : 0) + (k > 1 ? 0.6 : 0) - (side === m.side ? 0.5 : 0)
+        + this.marks.filter((q) => q !== m && q.at && Math.abs(q.at.y - cy) < h + 9 && Math.abs(q.at.x - cx) < h + w).length * 2
+        + this.marks.filter((q) => q !== m && q.box && Math.abs(q.box.y - cy) < 18 && Math.abs(q.box.x - cx) < q.box.w + w).length;
+      let best = sides[0], low = 99; sides.forEach((q, k) => { const c = cost(q, k); if (c < low) { low = c; best = q; } });
+      m.box = { x: best[1], y: best[2], w };
+      if (m.side !== best[0]) { for (const k of ['flip', 'below', 'above']) m.el.classList.toggle(k, k === best[0]); m.side = best[0]; }
     }
   }
   setMarks(list) { this.marksEl.replaceChildren(...list.map((m) => m.el)); this.marks = list; this._place(); }

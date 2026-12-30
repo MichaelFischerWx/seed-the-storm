@@ -45,7 +45,7 @@ export function toast(msg, ms = 2600) {
 }
 /* The caption at the foot of the map: a headline, one plain line, and the storm it is about. */
 export function cue(t, d, s) {
-  const f = $('#frame'); let c = $('.cue', f); if (!c) { c = document.createElement('div'); c.className = 'cue'; f.append(c); }
+  const f = $('#frame'); let c = $('.cue', f); if (!t) { if (c) c.classList.remove('on'); return; } if (!c) { c = document.createElement('div'); c.className = 'cue'; f.append(c); }
   c.innerHTML = `${s ? `<span class="badge" style="--c:${STORM[s.i]}">${s.letter}</span>` : ''}<div><b>${esc(t)}</b>${d ? `<span>${esc(d)}</span>` : ''}</div>`;
   c.classList.remove('on'); void c.offsetWidth; c.classList.add('on');
 }
