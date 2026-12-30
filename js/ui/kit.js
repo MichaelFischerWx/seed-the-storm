@@ -18,6 +18,8 @@ export const catChip = (v) => `<span class="chip" style="--k:${catColor(v)}">${c
 const hex = (a) => `rgb(${a.map((x) => Math.round(x * 255)).join(',')})`;
 const ramp = (stops) => (v) => { let k = stops[0][1]; for (let i = 1; i < stops.length; i++) { const [a] = stops[i - 1], [b, c] = stops[i]; let t = Math.max(0, Math.min(1, (v - a) / (b - a))); t = t * t * (3 - 2 * t); k = k.map((x, j) => x + (c[j] - x) * t); } return hex(k); };
 /* The same ramps the globe paints with, for legends and ribbons. */
+/* One scale for the numbers table, teal where a storm would thrive to magenta where it would not. */
+export const favor = { shear: (kt) => shearColor(kt), rh: (rh) => shearColor((76 - rh) * 0.95), mpi: (kt) => shearColor((158 - kt) * 0.7) };
 export const shearColor = ramp([[0, [0.02, 0.55, 0.56]], [10, [0.16, 0.7, 0.62]], [20, [0.86, 0.84, 0.72]], [30, [0.95, 0.45, 0.36]], [46, [0.62, 0.07, 0.35]]]);
 export const heatColor = ramp([[30, [0.08, 0.09, 0.3]], [75, [0.25, 0.14, 0.47]], [108, [0.62, 0.15, 0.45]], [132, [0.9, 0.33, 0.26]], [152, [0.98, 0.64, 0.22]], [176, [1, 0.94, 0.66]]]);
 export const airColor = ramp([[20, [0.5, 0.25, 0.1]], [40, [0.85, 0.62, 0.36]], [55, [0.9, 0.88, 0.78]], [70, [0.38, 0.68, 0.76]], [88, [0.05, 0.33, 0.56]]]);

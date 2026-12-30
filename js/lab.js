@@ -48,7 +48,7 @@ export class Lab {
     // name, degrees east and north of the center, weakest storm that shows it, label side, most shear it survives
     const PARTS = [['Eye', 0, 0, 98, '', 24], ['Eyewall', -0.34, 0.34, 88, 'lt', 27], ['Dense overcast', 0.8, 1.05, 45, ''], ['Rainband', 1.5, -1.75, 34, ''], ['Outflow cloud', -1.35, -1.6, 50, 'lt']];
     let parts = null, side = false;
-    const look = (ms) => { const s = stage.storms[0], tall = stage.h > stage.w; stage.orbit = side; stage.sunGoal = side ? LOW_SUN : SUN; stage.fly({ lon: s.lon, lat: s.lat, ...(side ? { half: parts ? 2.6 : 3.6, tilt: 1.02, head: HEAD, turn: parts ? 0 : 0.05, fy: tall ? 0.05 : 0.08 } : { half: parts ? 3.3 : HALF }) }, ms); };
+    const look = (ms) => { const s = stage.storms[0], tall = stage.h > stage.w; stage.orbit = side; stage.sunGoal = side ? LOW_SUN : SUN; stage.fly({ lon: s.lon, lat: s.lat, ...(side ? { half: parts ? 2.6 : 3.6, tilt: 1.02, head: HEAD, turn: parts ? 0 : 0.05, fy: tall ? 0.05 : 0.08 } : { half: parts ? 4.3 : HALF }) }, ms); };
     $('#side').onclick = (e) => { side = !side; e.currentTarget.setAttribute('aria-pressed', side); look(1500); clearTimeout(this.tip); if (side) cue('Drag to fly around it', ''); this.tip = setTimeout(() => { if (document.body.dataset.screen === 'lab') $('.cue')?.classList.remove('on'); }, side ? 3600 : 0); };
     // Cut the storm open. The labels are on from the start here: this view is for reading.
     const INSIDE = innerWidth < 900 ? [['in', 'Air flows in', ''], ['wall', 'Eyewall', ''], ['eye', 'Eye', 'lt'], ['out', 'Flows out', 'lt'], ['dry', 'Dry air', ''], ['warm', 'Warm water', ''], ['cold', 'Cold water', '']]

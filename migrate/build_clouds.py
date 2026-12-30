@@ -83,7 +83,7 @@ SCENES = {
     35: ('dy', '2022092220', 17.83, -109.00, 50, 'Newton'),
 }
 SKY_DAYS = ['2021-09-22', '2023-07-11', '2024-09-13', '2021-09-09']     # no tropical cyclone within a day in this part of the Pacific
-SKY_WIDE, SKY_SEAM = 45, 5                               # degrees; 4 days x 45 = 180. Further east is grey stratocumulus
+SKY_WIDE, SKY_SEAM = 45, 14                               # degrees; 4 days x 45 = 180. Further east is grey stratocumulus
 RMAX, WARP = 8.0, 0.6                                      # keep in step with plate() in js/gfx/shaders.js
 
 
@@ -324,6 +324,13 @@ def fetch_sky(day, per_deg=24, hour=22):
     return T, V / np.clip(cos_sun(t, L, O), .2, 1)
 
 
+def edge(n, s):              # columns a shift by s would wrap around
+    e = np.zeros(n)
+    e[:s if s > 0 else 0] = 1
+    e[n + s if s < 0 else n:] = 1
+    return e
+
+
 def build_sky(per_deg=24):
     Vs, Ts = [], []
     for day in SKY_DAYS:
@@ -337,13 +344,33 @@ def build_sky(per_deg=24):
         Vs.append(np.clip((V - p - .006) / (.92 - p), 0, 1) ** .5)
         Ts.append(H)
 
-    def join(strips):          # strips, each cross-faded into the next, and the last into the first
-        w, f = SKY_WIDE * per_deg, SKY_SEAM * per_deg
-        k = np.linspace(0, 1, f)[None]
-        k, out = k * k * (3 - 2 * k), []
+    # Neighboring days overlap by SKY_SEAM degrees. Walk down the overlap along the path where the
+    # two skies agree best and are clearest, and blend only near it, so no cloud is cut straight.
+    w, f = SKY_WIDE * per_deg, SKY_SEAM * per_deg
+    masks = []
+    for i in range(len(Vs)):
+        va, vb, ha, hb = Vs[i - 1][:, w:w + f], Vs[i][:, :f], Ts[i - 1][:, w:w + f], Ts[i][:, :f]
+        cost = np.abs(va - vb) + np.abs(ha - hb) + .5 * np.maximum(va, vb) + .5 * np.maximum(ha, hb)
+        cost = gaussian_filter(cost, per_deg * .35) + 4 * np.maximum(0, np.abs(np.linspace(-1, 1, f)) - .8)[None]
+        best = cost.copy()
+        for y in range(1, len(best)):
+            best[y] += np.min([np.roll(best[y - 1], s) + abs(s) * .03 + (1e6 if s else 0) * edge(f, s) for s in range(-3, 4)], 0)
+        x = np.empty(len(best), int)
+        x[-1] = best[-1].argmin()
+        for y in range(len(best) - 2, -1, -1):
+            lo = max(0, x[y + 1] - 3)
+            x[y] = lo + (best[y, lo:x[y + 1] + 4] + .03 * np.abs(np.arange(lo, min(f, x[y + 1] + 4)) - x[y + 1])).argmin()
+        here = gaussian_filter(cost[np.arange(len(x)), x], per_deg)                       # no clear gap here: fade over a wider strip instead
+        wide = np.minimum(per_deg * (1.1 + 9 * np.clip(here - .25, 0, 1)), 2 * np.minimum(x + per_deg, f - x + per_deg))[:, None]
+        soft = np.clip((np.arange(f)[None] - gaussian_filter(x.astype('f4'), per_deg * .3)[:, None]) / wide + .5, 0, 1)
+        soft[:, 0], soft[:, -1] = 0, 1
+        masks.append(soft * soft * (3 - 2 * soft))
+
+    def join(strips):          # each strip blended into the next, and the last into the first
+        out = []
         for i, a in enumerate(strips):
             s = a[:, :w].copy()
-            s[:, :f] = strips[i - 1][:, w:w + f] * (1 - k) + s[:, :f] * k
+            s[:, :f] = strips[i - 1][:, w:w + f] * (1 - masks[i]) + s[:, :f] * masks[i]
             out.append(s)
         return np.concatenate(out, 1)
 

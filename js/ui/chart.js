@@ -17,7 +17,7 @@ export function raceChart(host, storms, o) {
   host.innerHTML = `<div class="plot" tabindex="0" role="slider" aria-label="Time in the race" aria-valuemin="0" aria-valuemax="${end}"><div class="cursor rule"></div><svg></svg><div class="cursor"><b></b></div></div>
     <div class="ribs"><div class="rib"><span>Shear</span><i></i></div><div class="rib"><span>Air</span><i></i></div><div class="rib"><span>Ocean</span><i></i></div><div class="rib"><span>Land</span><i></i></div></div>`;
   const plot = host.querySelector('.plot'), svg = host.querySelector('svg'), rule = host.querySelector('.rule'), cur = host.querySelector('.cursor:not(.rule)'), ribs = [...host.querySelectorAll('.rib i')];
-  const L = 44, R = 10, T = 8, B = 20; let W = 0, H = 0;
+  const L = 44, R = 10, T = 30, B = 20; let W = 0, H = 0;
   const X = (h) => L + ((W - L - R) * h) / end, Y = (v) => T + (H - T - B) * (1 - v / hi);
 
   function draw() {
@@ -44,11 +44,11 @@ export function raceChart(host, storms, o) {
       svg.append(s('path', { d: line(x), fill: 'none', stroke: STORM[x.i], 'stroke-width': on ? 3 : 2, opacity: on ? 1 : 0.75, 'stroke-linejoin': 'round' }));
     }
     // Letter badges at each peak, nudged apart when peaks nearly coincide.
-    const put = [];
-    for (const i of order) {
-      const x = storms[i]; let px = Math.max(L + 10, Math.min(W - R - 10, X(x.peakHr))), py = Y(x.peakV);
-      for (let k = 0; k < 6 && put.some((q) => Math.hypot(q[0] - px, q[1] - py) < 19); k++) px = Math.min(W - R - 10, px + 10); put.push([px, py]);
-      const g = s('g', { class: 'pk' }); g.append(s('circle', { cx: px, cy: py, r: 9, fill: STORM[x.i], stroke: '#0a1824', 'stroke-width': 2 })); const t = s('text', { x: px, y: py + 4, 'text-anchor': 'middle' }); t.textContent = x.letter; g.append(t); svg.append(g);
+    const pins = s('g', {}); svg.append(pins); const put = [];   // the selected storm's badge sits on its true peak; the others make room
+    for (const i of [...order].reverse()) {
+      const x = storms[i]; const hit = (a, b) => put.some((q) => Math.hypot(q[0] - a, q[1] - b) < 20), clip = (a) => Math.max(L + 10, Math.min(W - R - 10, a)); let px = clip(X(x.peakHr)), py = Y(x.peakV); const x0 = px, s0 = put.length && x0 < put[0][0] ? -1 : 1;
+      for (let k = 1; k < 9 && hit(px, py); k++) px = clip(x0 + s0 * (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 11); put.push([px, py]);
+      const g = s('g', { class: 'pk' }); g.append(s('circle', { cx: px, cy: py, r: 9, fill: STORM[x.i], stroke: '#0a1824', 'stroke-width': 2 })); const t = s('text', { x: px, y: py + 4, 'text-anchor': 'middle' }); t.textContent = x.letter; g.append(t); pins.prepend(g);
     }
     // Ribbons for the selected storm.
     const T0 = storms[sel].track, n = T0.length - 1, frac = (n / end) * 100;

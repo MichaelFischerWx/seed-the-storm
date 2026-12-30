@@ -72,13 +72,13 @@ input[type=range]::-moz-range-thumb { width: 21px; height: 21px; border-radius: 
 /* brief */
 .storms { display: grid; gap: 6px; }
 .cols, .storm { display: grid; grid-template-columns: minmax(0, 1fr) 40px 58px 62px 62px; align-items: center; gap: 6px; padding: 0 10px; } .cols span { line-height: 1.15; } .cols small { display: block; font-size: 12px; opacity: .8; } .cols span:nth-child(4) { white-space: nowrap; margin-left: -4px; } .sm { display: none; }
-.cols { font-size: 13px; color: var(--mute); align-items: end; }
+.cols { font-size: 13px; color: var(--mute); align-items: end; } .cols .scale { display: grid; gap: 2px; margin: 0; } .scale span { display: flex; align-items: center; gap: 6px; margin: 0; } .scale i { width: 9px; height: 9px; border-radius: 3px; }
 .storm { min-height: 50px; border-radius: var(--r); background: var(--lift); transition: background .15s, box-shadow .15s; } .storm:hover { background: #1c3547; }
 .storm[aria-checked=true] { box-shadow: inset 0 0 0 2px var(--c); background: color-mix(in srgb, var(--c) 24%, #0a1824); }
 .m { display: flex; align-items: center; gap: 6px; font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; } .m i { width: 9px; height: 9px; border-radius: 3px; flex: none; }
 .recon { min-height: 44px; font-size: 14.5px; font-weight: 560; background: none; box-shadow: inset 0 0 0 1px var(--line2); } .recon:disabled { background: none; box-shadow: inset 0 0 0 1px var(--line); }
 .call { transition: opacity .2s; } .call:disabled { opacity: .5; } .call legend { font-weight: 660; margin-bottom: 8px; width: 100%; display: flex; justify-content: space-between; align-items: baseline; } .call legend small { font-size: 13px; font-weight: 500; color: var(--mute); } .call > div { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
-.call button { min-height: 46px; text-align: center; font-weight: 700; border-radius: 10px; background: linear-gradient(var(--k), var(--k)) bottom / 100% 4px no-repeat, var(--lift); overflow: hidden; } .call button:hover:enabled { background-color: #1c3547; } .call button[aria-checked=true], .call button[aria-checked=true]:hover:enabled { background: var(--k); color: #0a1824; }
+.call button { min-height: 46px; text-align: center; font-weight: 700; border-radius: 10px; background: linear-gradient(var(--k), var(--k)) bottom / 100% 4px no-repeat, var(--lift); overflow: hidden; } .call button small { font-size: 11.5px; font-weight: 620; line-height: 1.12; display: block; } .call button:hover:enabled { background-color: #1c3547; } .call button[aria-checked=true], .call button[aria-checked=true]:hover:enabled { background: var(--k); color: #0a1824; }
 .dbl { background: var(--lift); } .dbl span { white-space: nowrap; }
 
 /* The decision stays in reach when the panel has to scroll. */
@@ -122,7 +122,7 @@ input[type=range]::-moz-range-thumb { width: 21px; height: 21px; border-radius: 
 /* reveal: the winner fills the screen, its name set low and left like a film title */
 [data-screen=reveal] #shell { grid-template: 'bar' auto 'frame' minmax(0, 1fr) / minmax(0, 1fr); } [data-screen=reveal] #tools { display: none; }
 [data-screen=reveal] #panel { grid-area: frame; align-self: end; justify-self: start; background: none; padding: 0 0 clamp(20px, 5vh, 56px) clamp(6px, 4vw, 64px); gap: 6px; overflow: visible; text-shadow: 0 0 6px #050f19cc, 0 0 28px #050f19; pointer-events: none; }
-[data-screen=reveal] #shell::before { content: ''; position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse 60% 66% at 0% 100%, #050f19cc, #050f1996 45%, #050f1900 100%); animation: shade 1.2s .1s both; }
+[data-screen=reveal] #marks { background: radial-gradient(ellipse 66% 74% at 0% 100%, #11304c, #2d5270 34%, #8fa9bd 70%, #fff 100%); mix-blend-mode: multiply; animation: shade 1.2s .1s both; }
 [data-screen=reveal] #panel > * { animation: rise .7s cubic-bezier(.2, .8, .3, 1) both; } [data-screen=reveal] h2 { animation-delay: .15s !important; font-size: clamp(52px, 9vw, 116px); font-weight: 800; font-stretch: 116%; letter-spacing: -.03em; line-height: .95; } [data-screen=reveal] .kt { animation-delay: .35s !important; } [data-screen=reveal] .ct { animation-delay: .35s !important; font-size: clamp(18px, 2vw, 24px); font-weight: 580; color: #fff; }
 [data-screen=reveal] .kt b { font-size: clamp(44px, 6vw, 76px); } [data-screen=reveal] .kt small { font-size: 24px; color: #fff; } [data-screen=reveal] .who { font-size: 17px; font-weight: 600; }
 /* the name opens up only when one storm is left; the four sit under the count */
@@ -139,7 +139,7 @@ input[type=range]::-moz-range-thumb { width: 21px; height: 21px; border-radius: 
 [data-screen=debrief] #panel > .go { background: var(--panel); padding: 12px 20px 20px; border-radius: 0 0 18px 18px; border-top: 1px solid var(--line); }
 .hero .cap { position: absolute; inset: 0 0 0 44%; padding: 10px 18px 26px 46px; display: flex; flex-direction: column; justify-content: center; gap: 4px; background: linear-gradient(90deg, #050f1900, #050f19e0 42%); border-radius: 0 18px 0 0; }
 .src { font-size: 12.5px; color: #c7d5e0; line-height: 1.25; text-wrap: balance; }
-.tally { display: flex; gap: 18px; } .tally div { display: grid; align-content: start; } .tally b { font-size: 24px; font-weight: 720; line-height: 1.1; } .tally span { font-size: 13px; color: var(--mute); line-height: 1.25; } .tally .sum { margin-left: auto; text-align: right; white-space: nowrap; } .tally .sum b { font-size: 32px; line-height: .85; }
+.tally { display: flex; gap: 18px; } .tally div { display: grid; align-content: start; } .tally b { font-size: 24px; font-weight: 720; line-height: 1.1; } .tally span { font-size: 13px; color: var(--mute); line-height: 1.25; } .tally .sum { margin-left: auto; padding-right: 2px; text-align: right; white-space: nowrap; } .tally .sum b { font-size: 30px; line-height: .85; }
 .pickers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; } .pickers button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 50px; border-radius: 10px; background: var(--lift); font-variant-numeric: tabular-nums; } .pickers em { display: none; } .pickers .mine { flex-wrap: wrap; align-content: center; gap: 1px 7px; padding: 4px 2px; } .pickers .mine .badge { width: 21px; height: 21px; font-size: 12px; } .pickers .mine em { display: block; flex-basis: 100%; text-align: center; font-style: normal; font-size: 12px; line-height: 14px; color: #d5e2ec; } .pickers [aria-selected=true] { box-shadow: inset 0 0 0 2px var(--c); background: color-mix(in srgb, var(--c) 24%, #0a1824); }
 .chart { position: relative; } .plot { position: relative; height: 190px; touch-action: pan-y; cursor: ew-resize; } .plot svg { position: relative; width: 100%; height: 100%; display: block; overflow: visible; }
 .grid { stroke: #a9c6dc22; } rect.erc { fill: #ffffff14; } circle.erc { fill: none; stroke: var(--mute); stroke-width: 1.5; } .ax { fill: var(--mute); font-size: 12.5px; } .pk text { fill: #fff; font-size: 11px; font-weight: 760; }
@@ -221,7 +221,6 @@ dialog .x { position: sticky; top: -6px; justify-self: end; margin: -8px -8px -5
 }
 @media (max-width: 899px) { .time .yr { display: none; } }
 @media (max-width: 740px) and (orientation: landscape) and (max-height: 500px) { #tools .seg button { font-size: 12px; padding: 0 2px; } }
-@media (max-width: 740px) and (orientation: landscape) and (max-height: 500px) { #tools .seg button { font-size: 12px; padding: 0 2px; } }
 @media (max-width: 380px) { .storms { gap: 4px; } .storm { padding: 7px 2px; } .storm .m { font-size: 12px; gap: 3px; } .storm .m i { width: 7px; height: 7px; } .storm .who { gap: 3px; } .storm .who b { font-size: 12.5px; } .storm .badge { width: 18px; height: 18px; font-size: 11px; } .cols { font-size: 12px; padding-right: 0; } }
 /* Upright phones: only the comparison shows until a storm is picked, then the rest slides up. */
 @media (max-width: 599px) and (orientation: portrait) {
@@ -246,3 +245,10 @@ dialog .x { position: sticky; top: -6px; justify-self: end; margin: -8px -8px -5
 @media (max-width: 760px) and (orientation: landscape) and (max-height: 500px) { [data-screen=home] #shell { grid-template-columns: minmax(0, 1fr) 59%; } .basins { gap: 3px; padding: 0 6px 8px; } .basins button, .basins button:nth-child(n + 4) { padding: 0 4px; font-size: 11.5px; } }
 @media (min-width: 900px) and (max-height: 760px) { [data-screen=brief] #panel { gap: 10px; padding: 16px; } .storm { min-height: 44px; } h2 { font-size: 23px; } .hero { height: 144px; } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; } .ping .badge::after { animation: none !important; } }
+/* ---- small finishing touches ---- */
+.kt + .ct, .hero .ct { display: block; } .ct::first-letter { text-transform: uppercase; }
+.best { display: grid; gap: 2px; padding: 12px 16px; border-radius: 14px; background: var(--panel); } .best b { font-size: 19px; font-weight: 700; } .best span { font-size: 14px; color: var(--mute); }
+@media (max-width: 899px) and (orientation: landscape) and (max-height: 500px) { .ssn { display: none; } .best { padding: 8px 12px; } .best b { font-size: 16px; } .best span { font-size: 12.5px; } }
+@media (max-width: 380px) { .call button small { font-size: 10.5px; } }
+@media (max-width: 899px) { .best { padding: 7px 12px 8px; } .best b { font-size: 15px; } .best span { font-size: 12.5px; } }
+@media (max-width: 899px) and (orientation: landscape) and (max-height: 500px) { [data-screen=brief] #panel h2 { font-size: 18.5px; text-wrap: nowrap; } [data-screen=brief] #panel .head .sub { font-size: 13px; } }

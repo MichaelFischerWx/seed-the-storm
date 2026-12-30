@@ -32,7 +32,8 @@ export function platesFor(s) {
   const dying = smooth(0.3, 0.7, s.decay || 0) * (1 - smooth(48, 78, v));
   for (const [k, x] of [[LEVELS[i][0], 1 - t], [LEVELS[i + 1][0], t]]) {
     const y = x * (1 - et) * (1 - dying);
-    add(k, y * (1 - felt)); add(k === 'l0' || k === 'l1' ? 's1' : 's2', y * felt);
+    const f = y * felt, faint = k === 'l0' || k === 'l1' ? 0.8 * (1 - smooth(27, 44, v)) : 0;   // a depression in shear is a bare swirl with a few showers
+    add(k, y * (1 - felt)); add(k === 'l0' || k === 'l1' ? 's1' : 's2', f * (1 - faint)); add('dy', f * faint);
   }
   add('et', et * (1 - dying)); add('dy', dying);
   // Keep the strongest four, fading the fourth out before a fifth could replace it.
@@ -41,10 +42,11 @@ export function platesFor(s) {
 }
 
 /* The real storm whose clouds dominate the picture right now, e.g. "Hurricane Sam, 2021". */
-export function cloudsOf(s) {
+export function cloudsOf(s, brief) {
   const [a, b] = platesFor(s).sort((x, y) => y[1] - x[1]).map(([i, x]) => ({ ...PLATES[i], x }));
   const kind = (p) => (p.kt < 34 ? 'Tropical Depression' : p.kt < 64 ? 'Tropical Storm' : 'Hurricane'), year = (p) => p.on.slice(0, 4);
   if (!b || b.x < a.x * 0.45 || b.name === a.name) return `${kind(a)} ${a.name}, ${year(a)}`;
+  if (brief) return `${a.name} (${year(a)}) and ${b.name} (${year(b)})`;
   return kind(a) === kind(b) ? `${kind(a)}s ${a.name} (${year(a)}) and ${b.name} (${year(b)})` : `${kind(a)} ${a.name} (${year(a)}) and ${kind(b)} ${b.name} (${year(b)})`;
 }
 

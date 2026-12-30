@@ -132,6 +132,13 @@ vec2 plate(vec2 q, float layer, float pxp){
 
 float fine(vec2 q, float pxq){ return textureLod(uDetail, q/4.57, clamp(log2(pxq*112.) - .3, 0., 9.)).r - .5; }
 
+/* Fine streaks in the high cloud, combed outward along the storm's spiral. */
+float comb(vec2 q, float pxq, float seed, float bend){
+  float r = max(length(q), .06), s = (atan(q.y, q.x) + 1.15*log(r))/6.2832 + seed*7., l = log(r);
+  s += bend*.10; vec2 a = vec2(s*3., l*.42 + seed*3.), b = vec2(s*9. + .3, l*1.1);
+  float k = pxq*512./(6.2832*r)*1.5;
+  return (textureLod(uNoise, a, clamp(log2(3.*k), 0., 9.)).g - .5)*1.1 + (textureLod(uNoise, b, clamp(log2(9.*k), 0., 9.)).r - .5)*.75;
+}
 /* ---- one tropical cyclone, in storm-centred degrees ---------------------- */
 vec4 cyclone(vec2 p0, int i, out float det){
   vec4 A = uA[i], K = uK[i], D = uD[i], Q = uR[i];
@@ -141,11 +148,11 @@ vec4 cyclone(vec2 p0, int i, out float det){
   // copies half a cycle apart fade in and out so nothing ever winds up.
   float w = 1./(1. + pow(r/.85, 1.5)) + .035, x = max(0., r/re - 1.), near = exp(-x*x*.25);
   const float T = 1.7;
-  vec2 f = vec2(0.); float ww = 0., held = 0., all = 0.; det = 0.;
+  vec4 n1 = nz(p + h2(K.w*31.)*7., .13); float bend = textureLod(uNoise, p*.06 + K.w, 5.).b - .5; vec2 f = vec2(0.); float ww = 0., held = 0., all = 0., silk = 0.; det = 0.;
   for (int k = 0; k < 2; k++){
     float ph = fract(K.x/T + float(k)*.5), wt = smoothstep(.2, .8, 1. - abs(2.*ph - 1.)); if (wt < .004) continue;
     vec2 q = rot(-w*(ph - .5)*T) * p * (1. - .05*(ph - .5)*smoothstep(1., 4., r));
-    det += wt*fine(q*size + K.w*3., px);
+    det += wt*fine(q*size + K.w*3., px); if (r < 4.5) silk += wt*comb(q, pxs, K.w, bend);
     for (int j = 0; j < 4; j++){
       float pw = uPw[i][j]; if (pw < .004) continue;
       float s = uPs[i][j], e = uPe[i][j], eye = e > 0. ? 1. + (clamp(e/(re*s), .5, 2.) - 1.)*near : 1.;
@@ -156,7 +163,8 @@ vec4 cyclone(vec2 p0, int i, out float det){
     }
   }
   f /= max(ww, 1e-9);
-  vec4 n1 = nz(p + h2(K.w*31.)*7., .13), n2 = nz(rot(-K.x*.2*w)*p + h2(K.w*17.)*5., .52);
+  vec4 n2 = nz(rot(-K.x*.2*w)*p + h2(K.w*17.)*5., .52);
+  det = mix(det, silk*(.30 + .85*smoothstep(.36, .66, n1.r))*mix(.55, 1., A.x)*(1. - smoothstep(3.2, 4.5, r)), smoothstep(.42, .66, f.r)*.9);
   // Clear or fill the eye to match the strength of the storm.
   float hole = 1. - smoothstep(re*.35, re*1.05, r + (n2.r - .5)*re*.9);
   f.r = mix(f.r, min(f.r, .14 + .14*n2.g), hole*A.y*.55); f.g = mix(f.g, min(f.g, .34 + .40*n2.g), hole*A.y*.5);
@@ -220,13 +228,13 @@ vec2 sky(vec2 ll, out float det){
   vec2 f = g.rg; det = g.b;
   wet = smoothstep(.30, .80, rhHere); f.r *= mix(.72, 1.06, wet); f.g *= mix(.76, 1.03, wet);   // and thin it where that day was locally dry
   // Over land the sky was borrowed from the sea, so thin it, and clear the deserts.
-  float land = smoothstep(.5, .56, textureLod(uCoast, vec2((ll.x+180.)/360., (90.-ll.y)/180.), 1.).r);
+  vec2 lp = vec2((ll.x+180.)/360., (90.-ll.y)/180.); float land = smoothstep(.46, .86, textureLod(uCoast, lp, 5.).r*.5 + textureLod(uCoast, lp, 6.).r*.5);
   float arid = land * smoothstep(12., 20., ll.y) * (1.-smoothstep(32., 38., ll.y)) * smoothstep(-20., -8., ll.x) * (1.-smoothstep(58., 72., ll.x));
   f.g *= 1. - land*(.35*(1. - smoothstep(.1, .35, f.r)) + arid*.6);
   if (ll.y < 1.) f *= mix(1., .82, smoothstep(1., -4., ll.y));
   // The picture stops at 62 degrees; plain noise covers the caps, which only the home globe shows.
-  float cap = smoothstep(57., 68., abs(ll.y));
-  if (cap > 0.){ float a = ll.x/DEG; vec2 q = (90. - abs(ll.y))*vec2(cos(a), sin(a)); q += (nz(q, .011).rg - .5)*22.; vec4 k = nz(q, .024), m = nz(q*mat2(.8,.6,-.6,.8), .09);
+  float cap = smoothstep(68., 80., abs(ll.y));
+  if (cap > 0.){ float a = ll.x/DEG; vec2 q = (90. - abs(ll.y))*vec2(cos(a), sin(a)); q += (nz(q, .011).rg - .5)*6.; vec4 k = nz(q, .024), m = nz(q*mat2(.8,.6,-.6,.8), .09);
     f = mix(f, vec2(.34, .82)*smoothstep(.42, .72, k.r*.6 + m.r*.4 + (k.b - .4)*.22), cap); }
   return f;
 }
@@ -414,7 +422,12 @@ void main(){
   // Sunlight on the water: a broad sheen with a brighter heart, as wide as the waves are rough.
   float half_ = max(0., dot(normalize(uSun - rd), g0));
   float graze = 1. - max(0., dot(normalize(uSun - rd), uSun)), fres = min(1. + 48.*graze*graze*graze*graze*graze, 14.);   // water mirrors a low sun far better
-  col += vec3(.60,.62,.58)*(pow(half_, 34.)*.050 + pow(half_, 220.)*.075)*fres*mix(vec3(1.), vec3(1.30,.78,.40), uNightAmt*(1. - smoothstep(.05, .45, uSun.z)))*(1.-land);
+  #ifdef TILT
+  float glint = pow(half_, 34.)*.050 + pow(half_, 220.)*.075;
+#else
+  float glint = pow(half_, 14.)*.016;                                          // from above, only a faint brightening: a round spot reads as a smudge
+#endif
+  col += vec3(.60,.62,.58)*glint*fres*mix(vec3(1.), vec3(1.30,.78,.40), uNightAmt*(1. - smoothstep(.05, .45, uSun.z)))*(1.-land);
 
   // --- clouds
 #ifdef TILT
@@ -439,10 +452,11 @@ void main(){
   vec4 c = AT(vec2(0.));
   // relief: mostly the infrared cloud-top height, sharpened by the visible picture
   #define TOP(q) ((q).r + .06*(q).g)
-  vec2 g1 = vec2(0.), g2 = vec2(0.);
+  vec2 g1 = vec2(0.), g2 = vec2(0.); float seen = 0.;
   if (c.g > .07){
   g1 = vec2(TOP(AT(vec2(-h1,0.))) - TOP(AT(vec2(h1,0.))), TOP(AT(vec2(0.,-h1))) - TOP(AT(vec2(0.,h1))));
-  g2 = vec2(TOP(AT(vec2(-h2,0.))) - TOP(AT(vec2(h2,0.))), TOP(AT(vec2(0.,-h2))) - TOP(AT(vec2(0.,h2))));
+  vec4 a1 = AT(vec2(-h2,0.)), a2 = AT(vec2(h2,0.)), b1 = AT(vec2(0.,-h2)), b2 = AT(vec2(0.,h2));
+  g2 = vec2(TOP(a1) - TOP(a2), TOP(b1) - TOP(b2)); seen = c.g - .25*(a1.g + a2.g + b1.g + b2.g);
   }
   float kmPx = 6371.*away/R, slope = clamp(20./kmPx/dpr, 1.4, 5.5);
   vec2 g = g1*.62 + g2*.40; g /= 1. + 3.*length(g);
@@ -451,9 +465,15 @@ void main(){
   float sh = 0., t0 = TOP(c); vec2 sd = normalize(uSun.xy)*dpr;
   for (int i = 1; i <= 6; i++){ float d = float(i)*float(i)*.5 + 1.2; vec4 q = AT(sd*d); sh = max(sh, (TOP(q) - t0 - d*.017)*(1. - float(i)/8.)); }
   sh = smoothstep(.02, .30, sh);
-  float A = opaque(c.g), lit = clamp(mix(1., lam, .50), .35, 1.2) * (1. - .34*sh);
+  float A = opaque(c.g);
+  float lit = clamp(mix(1., lam, .72), .35, 1.32) * (1. - .34*sh) * (1. + clamp(seen*2.4, -.22, .14) + (c.a - .5)*.50*A)*.89;
 #endif
-  vec3 white = mix(vec3(.50,.58,.72), vec3(1.0,.985,.96), smoothstep(.45, 1.05, lit)) * lit;
+  #ifdef TILT
+  const float LIT = 1.05;
+#else
+  const float LIT = .86;
+#endif
+  vec3 white = mix(vec3(.50,.58,.72), vec3(1.0,.985,.96), smoothstep(.42, LIT, lit)) * lit;
   col *= 1. - .50*sh*(1. - A);
   vec3 vis = mix(col, white*.97, clamp(A*1.03, 0., 1.));
 #ifdef TILT

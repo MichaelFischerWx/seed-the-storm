@@ -90,10 +90,12 @@ Each frame, a shader rebuilds every storm from up to four of those scenes, chose
 - The picture is spun, fastest at the core, and the eye is resized to suit the storm.
 - **Eyewall replacement** adds a second ring that closes in, with a gap inside it, and leaves
   a wide eye behind. **Land and cool water** warm the tops and break up the shield.
+- **Fine detail is added close up.** The scenes run out of pixels when a storm fills the screen, so faint spiral
+  streaks on high cloud and small cumulus elsewhere are generated. They follow the real cloud but are not data.
 - The four storms of a round never share a scene. The debrief says whose clouds you are looking at.
 
 The sky between the storms is four storm-free Pacific days joined into one picture that is
-true to latitude. For each place the shader tries four longitudes of it, keeps the ones whose
+true to latitude. Each join follows the path where the two days differ least, so no seam shows. For each place the shader tries four longitudes of it, keeps the ones whose
 cloudiness fits that day's humidity and vorticity, and lets the real steering wind carry them.
 
 The visible view lights that cloud by height and brightness. The infrared view is a real
