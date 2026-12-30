@@ -103,7 +103,7 @@ export class Stage {
       c.tilt = lerp(T.from.tilt, T.to.tilt, k); c.head = lerp(T.from.head, T.to.head, k); c.persp = lerp(T.from.persp, T.to.persp, k);
       if (T.t >= 1) this.trip = null;
     } else if (c.tilt && this.aim && this.aim.turn && !reducedMotion()) c.head += (this.aim.turn * dt) / 1000;
-    else if (this.drift && !reducedMotion()) c.lon = wrap(c.lon + (this.drift * dt) / 1000);
+    else if (this.drift && !this.free && !reducedMotion()) c.lon = wrap(c.lon + (this.drift * dt) / 1000);
   }
   /* A steady field of view: the closer the map, the nearer the camera. */
   _lens() { const c = this.cam; c.near = c.persp ? (c.persp * c.R) / Math.max(this.w, this.h) : 0; }
@@ -125,7 +125,7 @@ export class Stage {
     });
     const up = (e) => { if (P.delete(e.pointerId) && moved < 6 && this.onTap && e.type === 'pointerup') { const q = unproject(this.cam, e.clientX, e.clientY); if (q) this.onTap(q, e); } pinch = 0; };
     el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
-    el.addEventListener('wheel', (e) => { if (!this.interactive) return; e.preventDefault(); this.zoom(Math.exp(-e.deltaY * 0.0014)); }, { passive: false });
+    el.addEventListener('wheel', (e) => { if (!this.interactive || this.cam.tilt) return; e.preventDefault(); this.zoom(Math.exp(-e.deltaY * 0.0014)); }, { passive: false });
   }
   zoom(k) { this.trip = null; this.free = true; const m = Math.min(this.frame.w, this.frame.h); this.cam.R = Math.max(m * 0.45, Math.min(m * 9, this.cam.R * k)); this.parts = []; }
 
@@ -143,7 +143,7 @@ export class Stage {
   // ---- frame ---------------------------------------------------------------
   _tick(now) {
     // Phones: a scenic view that only drifts needs half the frames. It spares the battery.
-    const idle = MOBILE && this.cam.tilt > 0.3 && !this.trip && !this.onTick && !this.orbit; if (idle && (this._odd = !this._odd)) return;
+    const idle = MOBILE && this.cam.tilt > 0.3 && !this.trip && !this.onTick && !this.orbit; if (idle && !this.globe.blank && (this._odd = !this._odd)) return;
     const raw = (now - this._last) / (idle ? 2 : 1), gap = now - this._last; this._last = now; if (document.hidden || this.paused) return;
     const dt = Math.min(110, gap), v = this.view, g = this.goal;
     if (this.onTick) this.onTick(dt);
@@ -158,9 +158,11 @@ export class Stage {
     // Real storms are small on a basin map; enlarge them until they read.
     const boost = this.sizeBoost != null ? this.sizeBoost : Math.max(1, Math.min(1.6, 11 / this.degPx));
     v.bolt = this._lightning(dt);
-    const t0 = performance.now();
+    // Open on darkness and bring the Earth up once its picture is here, or after four seconds regardless.
+    if (!(this._up >= 1)) { this._born = this._born || now; if (this.globe.painted || now - this._born > 4000) this._up = reducedMotion() ? 1 : Math.min(1, (this._up || 0) + dt / 700); v.fade = (this._up || 0) ** 2 * (3 - 2 * (this._up || 0)); }
+    this._adapt(raw);                                  // before drawing: a resized canvas is an empty one
     const main = this.storms.map((s) => ({ ...s, size: Math.min(2.5, (s.size || 1) * boost) }));
-    this.globe.render({ x: 0, y: 0, w: this.w, h: this.h }, this.cam, { ...v, storms: main, time: this.time });
+    this.globe.render({ x: 0, y: 0, w: this.w, h: this.h }, this.cam, { ...v, storms: main, time: this.time }); this.globe.blank = false;
     for (const w of this.windows) {
       const r = w.el.getBoundingClientRect(); if (r.width < 8 || r.bottom < 0 || r.top > this.h) continue;
       const s = w.storm(); if (!s) continue;
@@ -170,7 +172,6 @@ export class Stage {
     }
     this._drawn = true;
     this._draw(dt); this._place();
-    this._adapt(raw, performance.now() - t0);
   }
 
   /* Now and then a tall cloud near the storm lights up from inside. Evening only, small and brief. */
@@ -213,7 +214,14 @@ export class Stage {
       const line = () => { c.beginPath(); let on = false; for (let i = 0; i < n; i += i + 3 < n ? 3 : Math.max(1, n - 1 - i)) { const p = t.pts[i]; pj(p.lon, p.lat, a); if (a.z < 0) { on = false; continue; } on ? c.lineTo(a.x, a.y) : c.moveTo(a.x, a.y); on = true; if (i === n - 1) break; } };
       c.globalAlpha = t.alpha == null ? 1 : t.alpha; c.setLineDash(t.dash || []);
       if (!t.dash) { c.strokeStyle = 'rgba(4,12,20,.55)'; c.lineWidth = (t.width || 2) + 2.5; line(); c.stroke(); }
-      c.strokeStyle = t.color; c.lineWidth = t.width || 2; line(); c.stroke(); c.setLineDash([]);
+      c.strokeStyle = t.color; c.lineWidth = t.width || 2;
+      if (t.shade) {                                                            // colored along its length, such as by strength
+        let col = null, on = false; for (let i = 0; i < n; i += i + 3 < n ? 3 : Math.max(1, n - 1 - i)) {
+          const p = t.pts[i], k = t.shade(p.v); pj(p.lon, p.lat, a); if (a.z < 0) { if (on) c.stroke(); on = false; col = null; continue; }
+          if (k !== col) { if (on) { c.lineTo(a.x, a.y); c.stroke(); } c.beginPath(); c.moveTo(a.x, a.y); c.strokeStyle = col = k; } else c.lineTo(a.x, a.y);
+          on = true; if (i === n - 1) break;
+        } if (on) c.stroke();
+      } else { line(); c.stroke(); } c.setLineDash([]);
       if (t.ticks) for (let h = 24; h < n; h += 24) { const p = t.pts[h]; pj(p.lon, p.lat, a); if (a.z < 0) continue; c.beginPath(); c.arc(a.x, a.y, t.labels ? 9 : 3, 0, 7); c.fillStyle = t.labels ? '#0a1824' : t.color; c.fill(); if (t.labels) { c.lineWidth = 1.5; c.stroke(); c.fillStyle = '#fff'; c.font = '700 11px Archivo, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(h / 24, a.x, a.y + 0.5); } }
       c.globalAlpha = 1;
     }
@@ -255,7 +263,7 @@ export class Stage {
 
   /* marks: [{ el, lat, lon, dx, dy }] — DOM pinned to the globe. */
   _place() {
-    const f = this.frame, badge = this.w < 900 ? 24 : 28, h = badge / 2;
+    const f = this.frame, badge = this.w < 900 ? 24 : 28;
     // Badges stand clear of the cloud they name: further out as the storm fills more of the screen.
     const off = Math.max(badge * 0.72, Math.min(this.w < 900 ? 34 : 62, this.degPx * 2.1)); this.marksEl.style.setProperty('--d', `${off.toFixed(1)}px`);
     for (const m of this.marks) {
@@ -265,7 +273,7 @@ export class Stage {
       if (!m.name) continue;
       // Names sit right of the badge, or move left, below or above to avoid the edge or a neighbour.
       if (!m.w) m.w = m.name.offsetWidth + 6;
-      const x = p.x - off, y = p.y - off, w = m.w / 2; m.at = { x, y };
+      const gap = m.tag ? 0 : off, h = m.tag ? 5 : badge / 2, x = p.x - gap, y = p.y - gap, w = m.w / 2; m.at = { x, y };
       const sides = [['', x + h + w, y], ['flip', x - h - w, y], ['below', x, y + h + 10], ['above', x, y - h - 10]];
       const cost = ([side, cx, cy], k) => (cx - w < f.x + 2 || cx + w > f.x + f.w - 2 || cy < f.y + 8 || cy > f.y + f.h - 8 ? 9 : 0) + (k > 1 ? 0.6 : 0) - (side === m.side ? 0.5 : 0)
         + this.marks.filter((q) => q !== m && q.at && Math.abs(q.at.y - cy) < h + 9 && Math.abs(q.at.x - cx) < h + w).length * 2

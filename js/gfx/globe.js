@@ -54,7 +54,7 @@ export class Globe {
     this.dpr = 1; this.quality = 1; this.time = 0;
     this._build();
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
-    canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this._build(); if (this._base) { const had = [...this._want]; this.load(this._base); this.need(had); } if (this._env) this.setEnv(this._env); if (this._mpi) this.setMpi(this._mpi); });
+    canvas.addEventListener('webglcontextrestored', () => { const had = [...this._want]; this.lost = false; this._build(); if (this._base) { this.load(this._base); this.need(had); } if (this._env) this.setEnv(this._env); if (this._mpi) this.setMpi(this._mpi); });
   }
 
   _program(fs) {
@@ -105,7 +105,7 @@ export class Globe {
 
     const px = (r, g, b) => new Uint8Array([r, g, b, 255]);
     const one = (c) => { const t = this._tex(gl.TEXTURE_2D, gl.LINEAR, gl.LINEAR, gl.REPEAT, gl.CLAMP_TO_EDGE); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, c); return t; };
-    this.tDay = one(px(18, 34, 62)); this.tNight = one(px(0, 0, 0)); this.tCoast = one(px(0, 0, 0)); this.tGround = one(px(128, 0, 0)); this.tMpi = one(px(110, 0, 0));
+    this.tDay = one(px(52, 60, 42)); this.tNight = one(px(0, 0, 0)); this.tCoast = one(px(0, 0, 0)); this.tGround = one(px(128, 0, 0)); this.tMpi = one(px(110, 0, 0));
     this.tEnv = this._tex(gl.TEXTURE_3D, gl.LINEAR, gl.LINEAR, gl.REPEAT, gl.CLAMP_TO_EDGE);
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 128, 0]));
     this.tAir = this._tex(gl.TEXTURE_3D, gl.LINEAR, gl.LINEAR, gl.REPEAT, gl.CLAMP_TO_EDGE);
@@ -123,6 +123,11 @@ export class Globe {
     const raw = this._leaning || (this._leaning = [CLOUD, SHADE].map((s) => this._program(s.replace('#version 300 es', '#version 300 es\n#define TILT'))));
     if (!start) { [this.pCloudT, this.pShadeT] = raw.map((p) => this._finish(p)); this._leaning = null; }
   }
+  /* Has the driver finished building it? Asking too early would freeze the page. */
+  leanReady() {
+    if (this.pShadeT) return true; if (!this._leaning) { this.lean(true); return false; } const gl = this.gl, x = gl.getExtension('KHR_parallel_shader_compile');
+    return !x || this._leaning.every((p) => gl.getProgramParameter(p, x.COMPLETION_STATUS_KHR));
+  }
 
   _fbo(w, h) {
     if (this.fbo && this.fw >= w && this.fh >= h) return;
@@ -138,7 +143,10 @@ export class Globe {
   }
 
   async _img(f, ...crop) {
-    const r = await fetch(this._base + f); if (!r.ok) throw new Error(f); const b = await r.blob(), o = { colorSpaceConversion: 'none', premultiplyAlpha: 'none' };
+    let r; for (let k = 0; ; k++) {                          // a static host can drop the odd request
+      try { r = await fetch(this._base + f); if (r.ok) break; throw new Error(`${f} ${r.status}`); } catch (e) { if (k > 1) throw e; await new Promise((w) => setTimeout(w, 700 * 3 ** k)); }
+    }
+    const b = await r.blob(), o = { colorSpaceConversion: 'none', premultiplyAlpha: 'none' };
     return crop.length ? Promise.all(crop.map((c) => createImageBitmap(b, ...c, o))) : createImageBitmap(b, o);
   }
   _grey(im) {
@@ -158,9 +166,9 @@ export class Globe {
   load(base) {
     this._base = base;
     const gl = this.gl;
-    const up = (name, fmt, f, mip) => this._img(f).then((im) => {
+    const up = (name, fmt, f, mip) => this._img(f).then(async (im) => {
       const max = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-      if (im.width > max) return;                                  // keep the 1x1 stand-in rather than fail
+      if (im.width > max) im = await createImageBitmap(im, { resizeWidth: max, resizeHeight: Math.round((im.height * max) / im.width), resizeQuality: 'high', colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
       const t = this._tex(gl.TEXTURE_2D, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR, gl.LINEAR, gl.REPEAT, name === 'tDetail' ? gl.REPEAT : gl.CLAMP_TO_EDGE);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       gl.texImage2D(gl.TEXTURE_2D, 0, fmt === 'r' ? gl.R8 : gl.RGB8, fmt === 'r' ? gl.RED : gl.RGB, gl.UNSIGNED_BYTE, im);
@@ -171,7 +179,8 @@ export class Globe {
       const [w, h] = SKY, k = this._tex(gl.TEXTURE_2D, gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR, gl.REPEAT, gl.CLAMP_TO_EDGE); gl.texStorage2D(gl.TEXTURE_2D, 12, gl.RG8, w, h);
       this._pack(v, t, k, null, w, h); gl.bindTexture(gl.TEXTURE_2D, k); gl.generateMipmap(gl.TEXTURE_2D); this.tSky = k;
     });
-    return Promise.all([up('tDay', 'rgb', 'earth/day.webp', true), up('tCoast', 'r', 'earth/coast.webp', true), up('tGround', 'r', 'earth/ground.webp', true), up('tNight', 'r', 'earth/night.webp', true), up('tDetail', 'r', 'clouds/detail.webp', true), sky]);
+    const earth = [up('tDay', 'rgb', 'earth/day.webp', true), up('tCoast', 'r', 'earth/coast.webp', true)]; Promise.allSettled(earth).then(() => { this.painted = true; });
+    return Promise.all([...earth, up('tGround', 'r', 'earth/ground.webp', true), up('tNight', 'r', 'earth/night.webp', true), up('tDetail', 'r', 'clouds/detail.webp', true), sky]);
   }
 
   /* Fetch storm plates (indices into PLATES). Resolves when they are all on the GPU. */
@@ -205,7 +214,7 @@ export class Globe {
 
   resize(cssW, cssH, dpr) {
     this.dpr = dpr; const w = Math.max(1, Math.round(cssW * dpr)), h = Math.max(1, Math.round(cssH * dpr));
-    if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
+    if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; this.blank = true; }
     this.cssH = cssH;
   }
 
@@ -215,8 +224,8 @@ export class Globe {
     const d = this.dpr, q = Math.min(1, (o.quality || 1) * this.quality);
     const X = Math.round(rect.x * d), W = Math.round(rect.w * d), Hh = Math.round(rect.h * d), Y = this.canvas.height - Math.round(rect.y * d) - Hh;
     if (W < 2 || Hh < 2) return;
-    const vx = (cam.x - rect.x) * d, vy = (rect.h - (cam.y - rect.y)) * d, R = cam.R * d, tilt = cam.tilt || 0, near = cam.near || 0, T = tilt > 1e-3 || near > 1e-3;
-    if (T) this.lean();
+    const vx = (cam.x - rect.x) * d, vy = (rect.h - (cam.y - rect.y)) * d, R = cam.R * d, tilt = cam.tilt || 0, near = cam.near || 0; let T = !this.noLean && (tilt > 1e-3 || near > 1e-3);
+    if (T) try { this.lean(); } catch (e) { console.warn('side view:', e); this.noLean = true; T = false; }   // then look straight down instead
     // Seen at a slant, tall cloud is drawn from field just below the picture, so allow a margin there.
     const tall = TALL * Math.min(1, tilt * 4), foot = T ? Math.ceil(Math.min(Hh * 0.25, tall * Math.sin(tilt) * R * 2)) : 0;
     const cw = Math.ceil(W * q), ch = Math.ceil((Hh + foot) * q);
@@ -279,7 +288,7 @@ export class Globe {
     this.render({ x: 0, y: 0, w, h }, cam, { ...o, round: 0, quality: 1 });
     const out = document.createElement('canvas'); out.width = w * scale; out.height = h * scale;
     out.getContext('2d').drawImage(c, 0, 0);
-    c.width = keep[0]; c.height = keep[1]; this.dpr = keep[2]; this.cssH = keep[3];
+    c.width = keep[0]; c.height = keep[1]; this.dpr = keep[2]; this.cssH = keep[3]; this.blank = true;
     return out;
   }
 }

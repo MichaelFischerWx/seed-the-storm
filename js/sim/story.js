@@ -31,7 +31,8 @@ export function facts(s) {
     ri: Math.round(ri), riHr, landHr: land, landV: land > 0 ? T[land - 1].v : land === 0 ? T[0].v : 0, coolHr: cool, turnHr: turn, days: (T.length - 1) / 24,
     shearHr: spell(T, (p) => p.shear >= 25 && p.lf < 0.4), dryHr: spell(T, (p) => p.rh < 38 && p.lf < 0.4), wakeHr: spell(T, (p) => p.v >= 64 && p.lf < 0.1 && p.mpi > 90 && wake(p.v, p) < 0.62),
     pairHr: spell(T, (p) => p.push >= 1.2 && p.v >= 30), trailHr: spell(T, (p) => p.chill >= 0.35 && p.v >= 40 && p.lf < 0.1), ercHr: T.findIndex((p) => p.erc >= 0),
-    ceiling: Math.max(...up.map((p) => (p.mpi > 0 ? p.v / p.mpi : 0))),
+    ceiling: Math.max(...up.map((p) => (p.mpi > 0 ? p.v / p.mpi : 0))), topMpi: Math.max(...(water.length ? water : up).map((p) => p.mpi)),
+    grewIn: Math.max(...T.slice(0, Math.max(1, pk - 5)).filter((p, h) => T[Math.min(pk, h + 6)].v > p.v + 1).map((p) => p.shear), 0), again: -1, againV: 0,
   };
   // What stopped it. Average the conditions before the peak and after it, then
   // swap them in one at a time and ask which one lowered the ceiling the most.
@@ -39,26 +40,33 @@ export function facts(s) {
   const roof = steadyState(was), drop = (...k) => { const e = { ...was }; for (const q of k) e[q] = late[q]; return roof - steadyState(e); };
   const cause = [['shear', drop('shear')], ['dry', drop('rh')], ['cool', late.mpi < was.mpi - 10 ? drop('mpi') : 0], ['wake', s.peakV >= 64 && wake(s.peakV, late) < 0.75 ? drop('hm', 'gm', 'ut') : 0]].sort((x, y) => y[1] - x[1])[0];
   f.after = { ...late, maxShear: Math.max(...after.map((p) => p.shear)), minRh: Math.min(...after.map((p) => p.rh)), minMpi: Math.min(...(wet.length ? wet : after).map((p) => p.mpi)), slower: late.ut < was.ut * 0.8 };
+  // A second peak: it lost at least 15 kt, then won back at least half of that and came near its best.
+  let low = pk; for (let h = pk; h < T.length; h++) if (T[h].v < T[low].v) { if (f.again < 0 || T[h].v > T[f.again].v - 15) low = h; } else if (s.peakV - T[low].v >= 15 && T[h].v - T[low].v >= Math.max(10, 0.5 * (s.peakV - T[low].v)) && T[h].v > s.peakV - 25 && T[h].v > f.againV) { f.again = h; f.againV = T[h].v; }
   f.before = was; const left = T.length - 1 - pk;
   const trail = cause[0] === 'cool' && late.chill - was.chill > 0.25 && 0.146 * (late.chill - was.chill) * was.mpi > 0.5 * (was.mpi - late.mpi), swap = f.ercHr >= 0 && f.ercHr >= pk - 14 && f.ercHr <= pk + 2;
   f.trailBy = trail ? (after.find((p) => p.chill > 0.25) || {}).chillBy : -1;
-  f.stop = s.end === 'merged' && left < 30 ? 'merged' : s.end === 'left-basin' && left < 30 ? 'basin' : s.end === 'left-map' && left < 30 ? 'north' : al > 0.22 ? 'land' : s.end === 'horizon' && left < 8 ? 'time' : swap && cause[1] < 12 ? 'eyewall' : cause[1] < 5 ? 'ceiling' : trail ? 'trail' : cause[0];
+  f.stop = s.end === 'merged' && left < 30 ? 'merged' : s.end === 'left-basin' && left < 30 ? 'basin' : s.end === 'left-map' && left < 30 ? 'north' : al > 0.22 ? 'land' : s.end === 'horizon' && left < 8 ? 'time' : swap ? 'eyewall' : cause[1] < 5 ? 'ceiling' : trail ? 'trail' : cause[0];
+  f.also = f.stop === 'eyewall' && cause[1] >= 12 ? cause[0] : '';
   return f;
 }
 
 /* Why a storm topped out where it did. `mid` is the name inside a sentence, for
  * storms called "Your storm" or "This storm". */
 export function fate(s, f = facts(s)) {
+  const back = f.again > 0 && !['land', 'merged', 'basin', 'north'].includes(f.stop) ? ` It rallied to ${kt5(f.againV)} kt on ${day(f.again)}, ${kt5(f.againV) >= f.peak ? 'level with' : 'just short of'} its first peak.` : '';
+  return stopped(s, f) + back;
+}
+function stopped(s, f) {
   const n = s.name, mid = s.mid || n, d = day(f.pk), A = f.after, early = f.pk < 12, parched = A.rh < 50 ? ` ${early ? 'The air around it was dry too' : 'By then the air around it was dry'}, near ${Math.round(A.rh)}% humidity, which made it worse.` : '';
   switch (f.stop) {
     case 'land': return early ? `${n} formed too close to land and never had the open water it needed.` : `${n} was cut off from the ocean when it ran into land after ${d}.`;
-    case 'shear': return (early ? `${n} spent its first days in ${Math.round(A.shear)} kt of wind shear and never got organized.` : A.maxShear < 26 ? `After ${d}, wind shear rose to ${Math.round(A.maxShear)} kt, enough to stop ${mid} from growing any further.` : `After ${d}, wind shear climbed to ${Math.round(A.maxShear)} kt and tilted ${mid} apart.`) + parched;
+    case 'shear': return (early ? `${n} spent its first days in ${Math.round(A.shear)} kt of wind shear and never got organized.` : A.maxShear < 26 && A.maxShear <= f.grewIn + 1 ? `Wind shear eased to about ${Math.round(f.before.shear)} kt while ${mid} was growing. After ${d} it was back up to ${Math.round(A.maxShear)} kt. A young storm can grow in that, but a storm this strong cannot hold on in it.` : A.maxShear < 26 ? `After ${d}, wind shear rose to ${Math.round(A.maxShear)} kt, enough to stop ${mid} from growing any further.` : `After ${d}, wind shear climbed to ${Math.round(A.maxShear)} kt and tilted ${mid} apart.`) + parched;
     case 'dry': return early ? `${n} started out in dry air, with humidity near ${Math.round(A.rh)}%, and its thunderstorms never took hold.` : A.minRh >= 55 ? `After ${d}, ${mid} left the moistest air behind. With humidity down to ${Math.round(A.minRh)}% and ${Math.round(A.maxShear)} kt of shear, it could not hold its strength.` : `After ${d}, ${mid} ran into dry air. Humidity fell to ${Math.round(A.minRh)}%, and shear carried that air into the core.`;
     case 'cool': return early ? `${n} formed over water too cool to feed it.` : A.minMpi < 70 ? `${n} moved over cool water after ${d}, where the ocean could no longer feed it.` : `After ${d}, ${mid} left water that could support ${kt5(f.before.mpi)} kt for water that could support only ${kt5(A.mpi)} kt.`;
     case 'wake': return early ? `${n} sat over a thin layer of warm water and soon stirred up the cold water below.` : A.slower && A.ut < 4.2 ? `After ${d}, ${mid} slowed to about ${Math.round(A.ut * MS_KT)} kt and stirred up cold water from below, cooling its own supply.` : `After ${d}, ${mid} crossed a thinner layer of warm water and stirred up the cold water beneath it.`;
     case 'merged': return `${n} drifted too close to ${other(s, s.into)} on ${day(s.track.length)} and was absorbed by it.`;
     case 'trail': return `After ${d}, ${mid} crossed the cold wake that ${other(s, f.trailBy)} had left behind, and the water there had less heat to give.`;
-    case 'eyewall': return `${n} peaked on ${d}, just as a second eyewall formed and began to choke off the first. It never got all the way back.`;
+    case 'eyewall': return `${n} peaked on ${d}, just as a second eyewall formed and began to choke off the first. ${{ shear: `While it was rebuilding, wind shear rose to ${Math.round(A.maxShear)} kt`, dry: `While it was rebuilding, humidity around it fell to ${Math.round(A.minRh)}%`, cool: 'While it was rebuilding, it moved over cooler water', wake: 'While it was rebuilding, it stirred up cold water from below' }[f.also] || 'It never got all the way back'}${f.also ? ', so it never got all the way back' : ''}.`;
     case 'basin': return `${n} crossed Central America and left the Atlantic on ${day(s.track.length)}.`;
     case 'north': return `${n} raced north into the mid-latitudes and left the tropics behind.`;
     case 'time': return `${n} was still going strong when the 15-day forecast window closed.`;
@@ -73,7 +81,7 @@ export function whyWinner(w, all) {
   if (rest.every((r) => r.upRh < f.upRh - 1)) { const q = f.upRh < 55 ? 'least dry' : 'moistest'; best.push(best.length ? `the ${q}` : `the ${q} air`); }
   if (rest.every((r) => r.upMpi < f.upMpi - 1.5)) best.push('the most fuel');
   const longest = rest.every((r) => r.pk < f.pk - 5), list = best.length > 2 ? `${best[0]}, ${best[1]} and ${best[2]}` : best.join(' and ');
-  return `On the way to its peak, ${w.name} averaged ${Math.round(f.upShear)} kt of shear and ${Math.round(f.upRh)}% humidity, over water that could support ${Math.round(f.upMpi / 5) * 5} kt. ${best.length ? `That was ${list} of the four.` : longest ? `None of those was the best on the map, but it had the longest run before anything stopped it: ${(f.pk / 24).toFixed(1)} days.` : 'None of those was the best on the map, but together they were the best combination.'}`;
+  return `On the way to its peak, ${w.name} averaged ${Math.round(f.upShear)} kt of shear and ${Math.round(f.upRh)}% humidity, over water that could support up to ${kt5(f.topMpi)} kt. ${best.length ? `That was ${list} of the four.` : longest ? `None of those was the best on the map, but it had the longest run before anything stopped it: ${(f.pk / 24).toFixed(1)} days.` : 'None of those was the best on the map, but together they were the best combination.'}`;
 }
 
 /* Things worth interrupting the race for, in time order. */

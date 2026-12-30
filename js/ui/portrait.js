@@ -8,7 +8,7 @@ export function portrait(stage, key, pose, span = 9.6) {
   const show = (u) => document.querySelectorAll(`img[data-art="${key}"]`).forEach((e) => { if (!e.src) e.src = u; e.classList.add('in'); });
   line = line.then(async () => {
     if (!done.has(key)) {
-      const s = { lat: 21, lon: -48, dir: 0.2, shear: 6, clock: 9, ...pose }; await stage.globe.ready([s]);
+      const s = { lat: 21, lon: -48, dir: 0.2, shear: 6, clock: 9, ...pose }; await stage.globe.ready([s]); if (stage.globe.lost) return;
       done.set(key, stage.globe.snapshot(320, 200, { lon: s.lon, lat: s.lat, R: (200 / span) * 57.3, x: 160, y: 100 }, { storms: [s], clouds: 0.8, time: 12, day: 0 }, 1.5).toDataURL('image/jpeg', 0.84));
       await new Promise((r) => setTimeout(r, 30));
     }

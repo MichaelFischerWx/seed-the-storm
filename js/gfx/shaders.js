@@ -22,7 +22,7 @@ export const VERT = `#version 300 es
 in vec2 a; void main(){ gl_Position = vec4(a, 0., 1.); }`;
 
 export const NOISE = `#version 300 es
-precision highp float; out vec4 o; uniform float uN;
+precision highp float; precision highp int; out vec4 o; uniform float uN;
 uvec3 h3(uvec3 v){ v = v*1664525u + 1013904223u; v.x += v.y*v.z; v.y += v.z*v.x; v.z += v.x*v.y;
   v ^= v >> 16u; v.x += v.y*v.z; v.y += v.z*v.x; v.z += v.x*v.y; return v; }
 vec2 hs(vec2 p, float per, float s){ p = mod(p, per); return vec2(h3(uvec3(uvec2(p), uint(s))).xy) / 4294967295.; }
@@ -162,7 +162,7 @@ vec4 cyclone(vec2 p0, int i, out float det){
   if (Q.x > .002){
     float an = atan(p.y, p.x), rq = r*(1. + .07*sin(an*2. - K.x*.5 + K.w*9.)) + (n1.r - .5)*.30 + (n2.r - .5)*.16, w1 = re*1.75;
     float patchy = mix(1., smoothstep(-.9, .5, sin(an + K.x*.35 + K.w*20.) + (n1.g - .5)*2.4), .6);   // rarely a full circle
-    float ring = exp(-pow((rq - Q.y)/.20, 2.)), gap = smoothstep(w1*1.15, w1*1.15 + .18, rq) * (1. - smoothstep(Q.y - .36, Q.y - .14, rq));
+    float rt = (rq - Q.y)/.20, ring = exp(-rt*rt), gap = smoothstep(w1*1.15, w1*1.15 + .18, rq) * (1. - smoothstep(Q.y - .36, Q.y - .14, rq));
     f.r += Q.x*(ring*.07*f.r - gap*patchy*(.13 + .20*(1. - n2.g))); f.g *= 1. - Q.x*gap*patchy*(.10 + .30*(1. - n2.g));
   }
   // Land and cold water: tops warm, then the shield breaks into tatters.

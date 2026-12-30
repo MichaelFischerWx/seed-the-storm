@@ -15,14 +15,16 @@ const app = {
   stage: null, game: null,
   /* Swap screens: the CSS lays out the shell from data-screen alone. */
   screen(name) {
-    const st = this.stage; document.body.dataset.screen = name; st.onTick = null; st.onTap = null; st.windows = []; st.sizeBoost = null; st.sunGoal = SUN; st.orbit = false; st.goal.clouds = 1; st.goal.night = 0;
+    const st = this.stage; document.body.dataset.screen = name; document.body.classList.remove('charted'); this.hold(); st.onTick = null; st.onTap = null; st.windows = []; st.sizeBoost = null; st.sunGoal = SUN; st.orbit = false; st.goal.clouds = 1; st.goal.night = 0;
     for (const id of ['#panel', '#tools', '#bar']) { const e = $(id); if (id !== '#bar') e.replaceChildren(); e.scrollTop = 0; e.onclick = null; }
     $('#live').textContent = ''; $('#frame').replaceChildren();
   },
+  /* A tap that changes the screen must not also press whatever lands under the finger. */
+  hold(ms = 350) { document.body.classList.add('hold'); clearTimeout(this._hold); this._hold = setTimeout(() => document.body.classList.remove('hold'), ms); },
   settle() { const r = $('#frame').getBoundingClientRect(); if (r.width > 10 && r.height > 10) this.stage.frame = { x: r.left, y: r.top, w: r.width, h: r.height }; },
 
   home() {
-    if (this.game) this.game.over = true; this.game = null; const s = this.stage, S = store.get(), date = todayUTC(), done = S.daily && S.daily.date === date, st = S.streak, streak = st && (st.last === date || st.last === yesterday(date)) ? st.n : 0;
+    this.visit = null; if (this.game) this.game.over = true; this.game = null; const s = this.stage, S = store.get(), date = todayUTC(), done = S.daily && S.daily.date === date, st = S.streak, streak = st && (st.last === date || st.last === yesterday(date)) ? st.n : 0;
     this.screen('home'); $('#bar').innerHTML = '';
     let basin = S.basin || 'atl'; const n = have().size, best = (S.best || {});
     $('#panel').innerHTML = `<h1>Seed the Storm</h1><p class="lede">Four young storms, one real ocean. Can you tell which one will grow the strongest?</p>
@@ -39,14 +41,15 @@ const app = {
     this.settle(); const small = innerWidth < 900; s.fly({ globe: small ? 1.9 : 1.02, lon: s._drawn ? s.cam.lon : -62, lat: small ? 21 : 17, dx: small ? 0 : 0.03, dy: small ? 0.22 : 0 }, 1800);
     // Then glide down beside the first of them as the sun gets low. Slow devices keep the globe.
     const hero = s.storms[0]; clearTimeout(this.dive); s.globe.lean(true);
-    this.dive = setTimeout(() => s.globe.ready([hero]).then(() => {
+    const dive = () => s.globe.ready([hero]).then(() => {
       if (document.body.dataset.screen !== 'home' || s._ms > 40 || reducedMotion()) return;
+      if (!s.globe.leanReady()) { this.dive = setTimeout(dive, 300); return; }   // still being built: carry on turning
       s.beside(hero, s.cam.R > s.h * 2 ? 2600 : 6000, { half: small ? 3.7 : 4.6, turn: 0.022, fy: small ? 0.16 : 0.05, dusk: true });
-    }), this.been ? 0 : 1600); this.been = true;
+    }); this.dive = setTimeout(dive, this.been ? 0 : 1600); this.been = true;
     // Warm up round one once the page is quiet, unless the player asked to save data.
     clearTimeout(this.warm); if (!done && !(navigator.connection && navigator.connection.saveData)) this.warm = setTimeout(() => { if (!this.game) { this.ready = Game.daily(this); this.ready.prepare(0).catch(() => {}); } }, 2500);
   },
-  play(g) { clearTimeout(this.warm); if (g === 'daily') { const d = store.get().daily, done = d && d.date === todayUTC(); if (done) return this.recap(d); g = this.ready && this.ready.date === todayUTC() ? this.ready : Game.daily(this); this.ready = null; } if (this.game) this.game.over = true; this.game = g; g.start(); },
+  play(g) { this.visit = null; clearTimeout(this.warm); if (g === 'daily') { const d = store.get().daily, done = d && d.date === todayUTC(); if (done) return this.recap(d); g = this.ready && this.ready.date === todayUTC() ? this.ready : Game.daily(this); this.ready = null; } if (this.game) this.game.over = true; this.game = g; g.start(); },
   recap(d) {
     summary(this, { label: 'Daily', mode: 'daily', date: d.date, rows: d.rows, score: d.score, bonus: d.bonus, title: rankTitle(d), best: d.score, isBest: false, practice: false, top: { s: { peakV: Math.max(...d.rows.map((r) => r.best)), look: 0.4 } } });
     $('.go').insertAdjacentHTML('afterbegin', '<button class="btn again">Practice it</button>'); $('.again').onclick = () => this.play(Game.daily(this, true));
@@ -58,16 +61,18 @@ const app = {
 
   /* A shared link regrows one storm and lets you watch it. */
   async watch(q) {
-    const s = this.stage, B = BASINS[q.basin]; this.screen('loading'); track('shared_open', { kind: 'storm', basin: q.basin }); s.goal.night = 0; s.drift = 0;
+    const me = this.visit = {}, s = this.stage, B = BASINS[q.basin]; this.screen('loading'); track('shared_open', { kind: 'storm', basin: q.basin }); s.goal.night = 0; s.drift = 0;
     $('#bar').innerHTML = `<button class="icon-btn" id="quit" aria-label="Back to menu">${icon('close')}</button><div class="where"><b>Shared storm</b></div>`; $('#quit').onclick = () => { if (this.game) this.game.over = true; this.home(); };
     $('#panel').innerHTML = `<div class="load"><h2>Someone grew this storm</h2><p class="sub">Loading ${MONTHS[q.month]} ${q.year}.</p><progress max="1" value="0"></progress></div>`; this.settle(); s.fly({ lon: B.view[0], lat: B.view[1], half: B.view[2] }, 1200);
     try {
-      const env = await loadMonth(q.year, q.month, (k) => { const b = $('.load progress'); if (b) b.value = k; }); env.basin = q.basin; env.atlantic = q.basin === 'atl'; env.start = Math.min(env.nDays - 1, q.day - 1);
+      const env = await loadMonth(q.year, q.month, (k) => { const b = $('.load progress'); if (b) b.value = k; }); if (this.visit !== me) return;   // they left while it was loading
+      env.basin = q.basin; env.atlantic = q.basin === 'atl'; env.start = Math.min(env.nDays - 1, q.day - 1);
       const [st, ...extra] = grow(env, [{ lat: q.lat, lon: q.lon }, ...(q.rest || [])]).map((r, i) => ({ ...r, i, look: i ? draw(r.seed, 80) : 0.42, cast: Math.floor(draw(q, 81) * 997) + i, size: sizeOf(r.seed, q.basin) })); Object.assign(st, { letter: 'S', name: 'This storm', mid: 'this storm' }); if (st.track.length < 6) throw new Error('empty track');
+      await s.dress([st, ...extra]); if (this.visit !== me) return;
       const g = this.game = new Game(this); Object.assign(g, { mode: 'watch', i: 0, rounds: [0], pick: 0, call: 0, R: { env, storms: [st], extra, F: [facts(st)], basin: B, date: new Date(Date.UTC(q.year, q.month - 1, env.start + 1)) } });
-      await s.dress([st, ...extra]); s.setEnv(env);
+      s.setEnv(env);
       g.race({ done: () => { this.screen('plant'); $('#panel').innerHTML = `<div class="head"><h2>It peaked as a ${esc(strength(st.peakV, B.term))}</h2><p class="sub">${esc(fate(st, facts(st)))} Think you can spot the next one?</p></div><div class="go"><button class="btn rp">Watch again</button><button class="btn primary pl">Play today’s forecast</button></div>`; this.settle(); g.park(st); $('.rp').onclick = () => this.watch(q); $('.pl').onclick = () => this.play('daily'); } });
-    } catch (e) { console.error(e); toast('That storm could not be loaded'); this.home(); }
+    } catch (e) { console.error(e); if (this.visit !== me) return; toast('That storm could not be loaded'); this.home(); }
   },
 };
 const rankTitle = (d) => rankFor(d.score, d.rows.length);
