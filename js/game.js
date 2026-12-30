@@ -240,6 +240,7 @@ export class Game {
         chips.forEach((c, i) => { if (now > peak[i] && !c.classList.contains('fell')) { c.classList.add('fell'); left--; } });
         const m = `${LEFT[left]} still climbing`, h = $('#panel .who span'); if (left > 1 && h.textContent !== m) h.textContent = m; if (left < 2 || k === 1) name();
       }
+      if (now === v && !solo) $('#panel .four').classList.add('done');
       if (t > (solo ? 5800 : 7400)) next();
     };
   }
