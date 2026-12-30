@@ -3,7 +3,7 @@ import { loadClimo } from './sim/era5.js';
 import { integrate, whatIf, headingAt, kt5, catIndex, RACE_DAYS, landFraction, draw } from './sim/model.js';
 import { BASINS, MONTHS, MON, rng, dealRound, seasonOf, isWarmOcean, grid3, sizeOf } from './sim/deal.js';
 import { facts, fate, whyWinner, events, strength } from './sim/story.js';
-import { stormAt, reducedMotion } from './stage.js';
+import { stormAt, reducedMotion, LOW_SUN } from './stage.js';
 import { cloudsOf } from './gfx/look.js';
 import { raceChart } from './ui/chart.js';
 import { scoreRound, rankFor, maxScore, dailyRounds, todayUTC, yesterday, RECON, RECON_PTS } from './score.js';
@@ -206,7 +206,7 @@ export class Game {
     $('#panel').innerHTML = `<div class="who"><span class="badge" style="--c:${STORM[w.i]}">${w.letter}</span><span>${S.hit ? 'Your pick was the strongest' : 'The strongest storm'}</span></div><h2>${esc(w.name)}</h2><div class="kt"><b>${v}</b><small>kt</small></div><div class="ct">${strength(w.peakV, R.basin.term)}</div>`;
     app.settle(); $('#live').textContent = `${w.name} was the strongest, at ${v} knots.`;
     // Dive from the map to a window seat beside the storm, then circle it slowly.
-    const top = w.track[w.peakHr], tall = stage.h > stage.w; stage.sunGoal = [-0.75, 0.45, 0.42];
+    const top = w.track[w.peakHr], tall = stage.h > stage.w; stage.sunGoal = LOW_SUN;
     stage.fly({ lon: top.lon, lat: top.lat, half: 3.7 * (w.size || 1), tilt: tall ? 0.98 : 1.13, head: -1.1, turn: 0.09, fy: tall ? -0.14 : 0.04 }, 2300);
     let hr = stage.view.day * 24, t = 0, gone = false; const n = $('#panel .kt b'), next = () => { if (gone) return; gone = true; removeEventListener('pointerdown', next); removeEventListener('keydown', next); stage.sizeBoost = null; if (!this.over) this.debrief(); };
     setTimeout(() => { if (!gone) { addEventListener('pointerdown', next); addEventListener('keydown', next); } }, 500);   // any tap or key moves on

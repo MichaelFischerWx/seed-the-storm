@@ -392,7 +392,8 @@ void main(){
   float sunUp = smoothstep(-.12, .40, dot(g0, uSun));
   sunUp = mix(1., sunUp, uNightAmt);
   vec3 lights = textureLod(uNight, eq, max(0., lod - 1.)).rrr*vec3(1.,.72,.38);
-  vis *= mix(vec3(1.12,.74,.50), vec3(1.), smoothstep(.02, .62, sunUp));      // low sun reddens what it lights
+  vec3 dusk = mix(vec3(1.12,.74,.50), mix(vec3(.62,.72,.98), vec3(1.42,.90,.55), smoothstep(.42, 1.12, lit)), clamp(A*1.4, 0., 1.));
+  vis *= mix(dusk, vec3(1.), smoothstep(.02, .80, sunUp));                    // low sun reddens what it lights and leaves the shade blue
   vis = vis*mix(.018, 1., sunUp) + lights*lights*(1.-sunUp)*(1.-body)*2.4 + white*A*(1.-sunUp)*vec3(.010,.016,.030);
 #ifdef TILT
   float haze = mix(pow(1.-mu, 2.6)*.62, .92*(1. - exp(-.030/max(mu, .012))), smoothstep(0., .5, uTilt.y));   // the air you look through

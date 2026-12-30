@@ -7,6 +7,7 @@
 import { kt5, catIndex } from './sim/model.js';
 import { MONTHS, BASINS } from './sim/deal.js';
 import { strength } from './sim/story.js';
+import { LOW_SUN } from './stage.js';
 import { toast, track, catColor, STORM } from './ui/kit.js';
 
 const page = () => location.origin + location.pathname;
@@ -27,7 +28,7 @@ async function card(stage, storm, lines) {
   await document.fonts.ready;
   const c = document.createElement('canvas'); c.width = 1200; c.height = 630; const x = c.getContext('2d');
   const s = storm || { v: 130, look: 0.4 }, pose = { lat: 22, lon: -48, v: s.v, shear: 5, dir: 0.2, clock: 11, seed: s.look, cast: s.cast, size: s.size || 1 }; await stage.globe.ready([pose]).catch(() => {});
-  const sky = stage.globe.snapshot(1200, 630, { lon: -48, lat: 22, R: (630 / 11.5) * 57.3, x: 850, y: 315 }, { storms: [pose], clouds: 0.8, time: 12, day: 0, ir: 0 }, 1);
+  const R = (630 / 5.2) * 57.3, sky = stage.globe.snapshot(1200, 630, { lon: -48, lat: 22, R, x: 800, y: 350, tilt: 1.08, head: -1, near: R / 1200 }, { storms: [pose], clouds: 0.8, time: 12, day: 0, ir: 0, sun: LOW_SUN }, 1);
   x.drawImage(sky, 0, 0); const g = x.createLinearGradient(0, 0, 760, 0); g.addColorStop(0, 'rgba(5,15,25,.92)'); g.addColorStop(0.55, 'rgba(5,15,25,.72)'); g.addColorStop(1, 'rgba(5,15,25,0)'); x.fillStyle = g; x.fillRect(0, 0, 1200, 630);
   const put = (t, y, size, w, col, stretch = '110%') => { x.font = `${w} ${size}px Archivo, sans-serif`; x.fontStretch = 'normal'; if ('fontStretch' in x) x.fontStretch = stretch === '110%' ? 'semi-expanded' : 'normal'; x.fillStyle = col; x.fillText(t, 64, y); };
   put('Seed the Storm', 104, 34, 700, '#fff'); lines.forEach((l) => put(l.t, l.y, l.s, l.w || 700, l.c || '#fff'));

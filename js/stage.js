@@ -22,7 +22,7 @@ export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)'
 
 /* Rough GPU budget. Phones get fewer pixels per point; the adaptive quality
  * loop then trims further if frames still run long. */
-export const SUN = [-0.62, 0.42, 0.66];             // upper left and fairly high
+export const SUN = [-0.62, 0.42, 0.66], LOW_SUN = [-0.75, 0.45, 0.42], DUSK = [-0.75, 0.45, 0.17];   // upper left, and lower for tilted views
 const MOBILE = matchMedia('(pointer: coarse)').matches;
 const MAX_DPR = MOBILE ? 1.75 : 1.5;
 
@@ -35,7 +35,7 @@ export class Stage {
     this.view = { ir: 0, layer: 1, layerMix: 0, day: 0, clouds: 1, night: 0, dim: 1 };
     this.goal = { ir: 0, layer: 0, clouds: 1, night: 0, dim: 1 };
     this.wind = false; this.env = null; this.time = 40; this.parts = []; this.onTick = null; this.onTap = null;
-    this.drift = 0; this.free = false; this.sizeBoost = null;
+    this.drift = 0; this.free = false; this.orbit = false; this.sizeBoost = null;
     this.sun = [...SUN]; this.sunGoal = SUN;
     this._ms = 16; this._long = 0; this.cap = MAX_DPR; this._bind(); this.resize();
     addEventListener('resize', () => this.resize());
@@ -96,12 +96,12 @@ export class Stage {
       c.R = Math.exp(lerp(Math.log(T.from.R), Math.log(T.to.R), k)) * pull; c.x = lerp(T.from.x, T.to.x, k); c.y = lerp(T.from.y, T.to.y, k);
       c.tilt = lerp(T.from.tilt, T.to.tilt, k); c.head = lerp(T.from.head, T.to.head, k); c.persp = lerp(T.from.persp, T.to.persp, k);
       if (T.t >= 1) this.trip = null;
-    } else if (c.tilt && this.aim && this.aim.turn) c.head += (this.aim.turn * dt) / 1000;
+    } else if (c.tilt && this.aim && this.aim.turn && !reducedMotion()) c.head += (this.aim.turn * dt) / 1000;
     else if (this.drift && !reducedMotion()) c.lon = wrap(c.lon + (this.drift * dt) / 1000);
   }
   /* A steady field of view: the closer the map, the nearer the camera. */
   _lens() { const c = this.cam; c.near = c.persp ? (c.persp * c.R) / Math.max(this.w, this.h) : 0; }
-  px(lat, lon) { return project(this.cam, lon, lat); }
+  px(lat, lon, up) { return project(this.cam, lon, lat, up); }
   get degPx() { return this.cam.R * RAD; }
 
   _bind() {
@@ -111,8 +111,8 @@ export class Stage {
     el.addEventListener('pointermove', (e) => {
       const p = P.get(e.pointerId); if (!p) return; const q = local(e), dx = q.x - p.x, dy = q.y - p.y; P.set(e.pointerId, q);
       moved += Math.abs(dx) + Math.abs(dy);
+      if (this.cam.tilt) { if (this.orbit && !this.trip) { const c = this.cam; this.aim = { ...this.aim, turn: 0 }; c.head -= dx * 0.006; c.tilt = Math.max(0.3, Math.min(1.24, c.tilt - dy * 0.004)); } return; }
       if (!this.interactive || moved < 5) return;
-      if (this.cam.tilt) return;
       if (P.size === 2) {
         const [a, b] = [...P.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (pinch) this.zoom(d / pinch); pinch = d;
       } else { this.trip = null; this.free = true; const k = 1 / this.degPx; this.cam.lon = wrap(this.cam.lon - (dx * k) / Math.max(0.4, Math.cos(this.cam.lat * RAD))); this.cam.lat = Math.max(-5, Math.min(58, this.cam.lat + dy * k)); this.parts = []; }
@@ -234,7 +234,7 @@ export class Stage {
     // Badges stand clear of the cloud they name: further out as the storm fills more of the screen.
     const off = Math.max(badge * 0.72, Math.min(this.w < 900 ? 34 : 62, this.degPx * 2.1)); this.marksEl.style.setProperty('--d', `${off.toFixed(1)}px`);
     for (const m of this.marks) {
-      const p = this.px(m.lat, m.lon), out = p.z < 0.12 || p.x < f.x - 4 || p.x > f.x + f.w + 4 || p.y < f.y - 4 || p.y > f.y + f.h + 4;
+      const p = this.px(m.lat, m.lon, m.up), out = p.z < 0.12 || p.x < f.x - 4 || p.x > f.x + f.w + 4 || p.y < f.y - 4 || p.y > f.y + f.h + 4;
       m.el.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px)`;
       m.el.classList.toggle('off', out && !m.always);
       if (!m.name) continue;

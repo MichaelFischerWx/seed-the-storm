@@ -24,12 +24,12 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 /* cam: { lon, lat, R (css px), x, y (css px, where the camera points),
  *        tilt (radians from straight down), head (radians, clockwise from north), near (1 / distance to the aim point, in Earth radii) } */
-export function project(cam, lon, lat) { return projector(cam)(lon, lat, {}); }
-export function projector(cam) {            // hoisted basis, for hot loops
-  const { e, n, o } = basis(cam.lon, cam.lat, cam.head), { x, y, R } = cam, tilt = cam.tilt || 0, k = cam.near || 0, ct = Math.cos(tilt), st = Math.sin(tilt);
+export function project(cam, lon, lat, up) { return projector(cam, up)(lon, lat, {}); }
+export function projector(cam, up = 0) {    // hoisted basis, for hot loops; up: height above the sea as a share of the tallest cloud
+  const { e, n, o } = basis(cam.lon, cam.lat, cam.head), { x, y, R } = cam, tilt = cam.tilt || 0, k = cam.near || 0, ct = Math.cos(tilt), st = Math.sin(tilt), H = 1 + up * TALL;
   return (lon, lat, out) => {
     const a = lon * RAD, b = lat * RAD, cb = Math.cos(b), X = cb * Math.cos(a), Y = cb * Math.sin(a), Z = Math.sin(b);
-    const u = X * e[0] + Y * e[1] + Z * e[2], v = X * n[0] + Y * n[1] + Z * n[2], w = X * o[0] + Y * o[1] + Z * o[2];
+    const u = H * (X * e[0] + Y * e[1] + Z * e[2]), v = H * (X * n[0] + Y * n[1] + Z * n[2]), w = H * (X * o[0] + Y * o[1] + Z * o[2]);
     if (!tilt && !k) { out.x = x + u * R; out.y = y - v * R; out.z = w; return out; }
     const f = 1 - k * (ct * (w - 1) - st * v), vy = -st - k * v, vz = ct + k * (1 - w);
     out.x = x + (u * R) / f; out.y = y - ((ct * v + st * (w - 1)) * R) / f;

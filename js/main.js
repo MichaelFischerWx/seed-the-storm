@@ -1,5 +1,5 @@
 /* main.js — boot, screens, home. */
-import { Stage, SUN } from './stage.js';
+import { Stage, SUN, DUSK, reducedMotion } from './stage.js';
 import { Game, summary } from './game.js';
 import { Lab } from './lab.js';
 import { openNotes, have, NOTES } from './notes.js';
@@ -15,7 +15,7 @@ const app = {
   stage: null, game: null,
   /* Swap screens: the CSS lays out the shell from data-screen alone. */
   screen(name) {
-    const st = this.stage; document.body.dataset.screen = name; st.onTick = null; st.onTap = null; st.windows = []; st.sizeBoost = null; st.sunGoal = SUN; st.goal.clouds = 1;
+    const st = this.stage; document.body.dataset.screen = name; st.onTick = null; st.onTap = null; st.windows = []; st.sizeBoost = null; st.sunGoal = SUN; st.orbit = false; st.goal.clouds = 1;
     for (const id of ['#panel', '#tools', '#bar']) { const e = $(id); if (id !== '#bar') e.replaceChildren(); e.scrollTop = 0; e.onclick = null; }
     $('#live').textContent = ''; $('#frame').replaceChildren();
   },
@@ -29,14 +29,20 @@ const app = {
       <button class="btn primary daily"><span><b>${done ? 'See today’s result' : 'Play today’s forecast'}</b><small>${done ? `${S.daily.score} points. New storms at midnight UTC` : `3 rounds, the same storms for everyone${streak > 1 ? `. ${streak}-day streak` : ''}`}</small></span>${icon('next')}</button>
       <div class="season"><button class="btn sgo"><span><b>Play a season</b><small></small></span>${icon('next')}</button>
         <div class="basins" role="radiogroup" aria-label="Ocean basin">${[...Object.values(BASINS).map((b) => [b.key, b.name]), ['mix', 'World tour']].map(([k, t]) => `<button role="radio" data-b="${k}">${t}</button>`).join('')}</div></div>
-      <div class="duo"><button class="btn lab"><span><b>Storm Lab</b><small>${(S.lab || []).length ? `${S.lab.length} of 4 experiments done` : 'New here? Grow one first'}</small></span></button><button class="btn notes-b"><span><b>Field notes</b><small>${n} of ${NOTES.length} found</small></span></button></div>
+      <div class="duo"><button class="btn lab"><span><b>Storm Lab</b><small>${(S.lab || []).length ? `${S.lab.length} of 6 experiments done` : 'New here? Grow one first'}</small></span></button><button class="btn notes-b"><span><b>Field notes</b><small>${n} of ${NOTES.length} found</small></span></button></div>
       <p class="foot">Invented storms in real past weather. For real hurricanes, follow your official forecasts. <button class="link how">How it works</button></p>`;
     const paint = () => { $$('[data-b]').forEach((b) => b.setAttribute('aria-checked', b.dataset.b === basin)); $('.sgo small').textContent = best[basin] ? `Your best: ${best[basin]} points` : basin === 'nio' ? '6 rounds, either side of the monsoon' : basin === 'mix' ? '6 rounds, a new ocean each time' : '6 rounds, June to November'; };
     $('.basins').onclick = (e) => { const b = e.target.closest('[data-b]'); if (b) { basin = b.dataset.b; store.set({ basin }); paint(); } }; paint();
     $('.daily').onclick = () => (done ? this.recap(S.daily) : this.play('daily')); $('.sgo').onclick = () => this.play(Game.season(this, basin)); $('.lab').onclick = () => new Lab(this).start(); $('.notes-b').onclick = () => openNotes(s); $('.how').onclick = about;
     s.tracks = []; s.setMarks([]); s.wind = false; s.interactive = false; s.setMode('sat'); s.goal.night = 1; s.drift = -1.1; s.goal.dim = 1;
-    s.storms = [[23, -58, 138, 0.2, 5], [16, -36, 62, 0.62, 12], [16, -113, 100, 0.8, 9], [21, 134, 150, 0.45, 4], [15, 158, 75, 0.9, 14], [16, 87, 85, 0.3, 14], [32, -72, 55, 0.7, 26], [18, -148, 110, 0.55, 6]].map(([lat, lon, v, seed, shear]) => ({ lat, lon, v, seed, shear, dir: 0.2, life: 1, clock: seed * 40 }));
+    s.storms = [[23, -58, 138, 0.2, 5, 7], [16, -36, 62, 0.62, 12], [16, -113, 100, 0.8, 9], [21, 134, 150, 0.45, 4], [15, 158, 75, 0.9, 14], [16, 87, 85, 0.3, 14], [32, -72, 55, 0.7, 26], [18, -148, 110, 0.55, 6]].map(([lat, lon, v, seed, shear, cast]) => ({ lat, lon, v, seed, shear, cast, dir: 0.2, life: 1, clock: seed * 40 }));
     this.settle(); const small = innerWidth < 900; s.fly({ globe: small ? 1.9 : 1.02, lon: s._drawn ? s.cam.lon : -62, lat: small ? 21 : 17, dx: small ? 0 : 0.03, dy: small ? 0.22 : 0 }, 1800);
+    // Then glide down beside the first of them as the sun gets low. Slow devices keep the globe.
+    const hero = s.storms[0]; clearTimeout(this.dive); s.globe.lean(true);
+    this.dive = setTimeout(() => s.globe.ready([hero]).then(() => {
+      if (document.body.dataset.screen !== 'home' || s._ms > 40 || reducedMotion()) return;
+      s.sunGoal = DUSK; s.fly({ lon: hero.lon, lat: hero.lat, half: small ? 3.7 : 4.6, tilt: small ? 1.08 : 1.1, head: -0.95, turn: 0.022, fy: small ? 0.16 : 0.05 }, s.cam.R > s.h * 2 ? 2600 : 6000);
+    }), this.been ? 0 : 1600); this.been = true;
     // Warm up round one once the page is quiet, unless the player asked to save data.
     clearTimeout(this.warm); if (!done && !(navigator.connection && navigator.connection.saveData)) this.warm = setTimeout(() => { if (!this.game) { this.ready = Game.daily(this); this.ready.prepare(0).catch(() => {}); } }, 2500);
   },

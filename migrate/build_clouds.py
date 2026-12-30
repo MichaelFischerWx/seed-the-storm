@@ -275,6 +275,9 @@ def build_storm(key):
     H = np.clip((sea - T) / (sea - 190), 0, 1)
     p = clear_sky(V, H, 8, np.percentile(V[r < 9], 2), (20, .34, .09), 13)
     A = np.clip((V - p - .008) / (.95 - p), 0, 1)
+    # What is left over clear water is an even grey film, so take that off as well.
+    film = gaussian_filter(percentile_filter(thin(A, 8), 15, size=5), 1.5) * np.clip((.24 - gaussian_filter(thin(H, 8), 1.5)) / .12, 0, 1)
+    A = np.clip((A - zoom(np.minimum(film, .16), 8, order=1)) / .97, 0, 1)
     # Mean height by distance gives the size of the cold shield and of the eye.
     b = np.arange(0, 8, .05)
     k = np.digitize(r.ravel(), b) - 1

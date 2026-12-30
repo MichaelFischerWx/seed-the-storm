@@ -34,6 +34,7 @@ button:disabled { cursor: default; }
 .seg { display: flex; background: #0a1824e6; border-radius: var(--r); padding: 4px; }
 .seg button { padding: 0 14px; min-height: 38px; border-radius: 9px; font-size: 15px; font-weight: 580; color: var(--mute); white-space: nowrap; }
 .seg button:hover { color: #fff; } .seg button[aria-checked=true] { background: var(--cloud); color: #0a1824; }
+button, #bar, #tools, .cue, .part, .mk { -webkit-user-select: none; user-select: none; }
 .tog { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 14px; border-radius: var(--r); background: #0a1824e6; font-size: 15px; font-weight: 580; color: var(--mute); }
 .tog:hover { color: #fff; } .tog[aria-pressed=true], .tog[aria-pressed=true]:hover { background: var(--cloud); color: #0a1824; }
 input[type=range] { appearance: none; -webkit-appearance: none; width: 100%; height: 30px; margin: 0; background: none; cursor: pointer; }
@@ -108,6 +109,10 @@ input[type=range]::-moz-range-thumb { width: 21px; height: 21px; border-radius: 
 .ct { font-size: 14px; color: #d5e2ec; } .lead .kt::after { content: 'Strongest so far'; font-size: 13px; font-weight: 600; margin-left: auto; color: #fff; align-self: center; text-align: right; max-width: 70px; line-height: 1.1; }
 .lane.gone .kt, .lane.gone .gauge { opacity: .55; }
 .gauge { position: relative; height: 8px; border-radius: 4px; margin-top: 8px; background: linear-gradient(90deg, #ffffff30 0 20.4%, #ffffff44 20.8% 38.5%, #ffffff30 38.9% 58%, #ffffff44 58.4% 82.8%, #ffffff30 83.2%); } .gauge i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; transition: width .2s linear, background .3s; } .gauge u { position: absolute; top: -3px; width: 3px; height: 14px; margin-left: -1px; border-radius: 2px; background: #fff; } .gauge q { position: absolute; top: -9px; margin-left: -5px; quotes: none; border: 5px solid transparent; border-top: 7px solid #fff; border-bottom: 0; } .gauge q::before, .gauge q::after { content: none; }
+
+/* home, wide screens: a shade behind the words, so they stay clear of the clouds */
+@media (min-width: 900px) { [data-screen=home] #panel { position: relative; } [data-screen=home] #shell::before { content: ''; position: fixed; inset: 0; background: linear-gradient(90deg, #050f19d9, #050f19a6 30%, #050f1900 56%); animation: shade 1.2s both; } }
+@keyframes shade { from { opacity: 0; } }
 
 /* reveal: the winner fills the screen, its name set low and left like a film title */
 [data-screen=reveal] #shell { grid-template: 'bar' auto 'frame' minmax(0, 1fr) / minmax(0, 1fr); } [data-screen=reveal] #tools { display: none; }
@@ -193,7 +198,7 @@ dialog .x { position: sticky; top: -6px; justify-self: end; margin: -8px -8px -5
   .plot { height: 160px; } .tally { gap: 14px; } .tally b { font-size: 21px; } .note { grid-template-columns: 92px 1fr; }
   [data-screen=summary] #panel { max-height: 74dvh; } .big b { font-size: 68px; }
   #toast { top: calc(8px + var(--top)); }
-  [data-screen=lab] #panel { max-height: 62dvh; } [data-screen=lab] .scroll { gap: 8px; } [data-screen=lab] #tools .seg { flex: 1 1 200px; } .ends { display: none !important; } .part { font-size: 13px; } .dial { grid-template-columns: auto 1fr; column-gap: 14px; align-items: end; } .dial .kt b { font-size: 38px; } .dial .gauge, .dial .now { grid-column: 1 / -1; } .dial .ct { font-size: 16px; padding-bottom: 5px; white-space: normal; } .dial .now { min-height: 58px; font-size: 14.5px; line-height: 1.38; margin-top: 4px; } .dial .say { padding: 9px 10px; } .sls { grid-template-columns: 1fr 1fr; gap: 4px 18px; } .sl:last-child { grid-column: 1 / -1; } .sl { font-size: 15px; } .sl input { height: 30px; }
+  [data-screen=lab] #panel { max-height: 62dvh; } [data-screen=lab] .scroll { gap: 8px; } [data-screen=lab] #tools .seg { flex: 1 1 200px; } [data-screen=lab] .tog span { display: none; } .ends { display: none !important; } .part { font-size: 13px; } .dial { grid-template-columns: auto 1fr; column-gap: 14px; align-items: end; } .dial .kt b { font-size: 38px; } .dial .gauge, .dial .now { grid-column: 1 / -1; } .dial .ct { font-size: 16px; padding-bottom: 5px; white-space: normal; } .dial .now { min-height: 58px; font-size: 14.5px; line-height: 1.38; margin-top: 4px; } .dial .say { padding: 9px 10px; } .sls { grid-template-columns: 1fr 1fr; gap: 4px 18px; } .sl:last-child { grid-column: 1 / -1; } .sl { font-size: 15px; } .sl input { height: 30px; }
 
   [data-screen=home] #shell { grid-template: 'frame' minmax(120px, 1fr) 'panel' auto / minmax(0, 1fr); padding: var(--top) 0 0; gap: 0; }
   [data-screen=home] #panel { padding: 60px 16px calc(14px + var(--bot)); margin: 0; max-height: 76dvh; background: linear-gradient(#050f1900, #050f19e6 90px, #050f19); gap: 10px; }

@@ -4,7 +4,8 @@ import { step, startMoisture, steadyState, wake, MS_KT, kt5 } from './sim/model.
 import { strength } from './sim/story.js';
 import { smooth } from './gfx/look.js';
 import { unlock } from './notes.js';
-import { $, $$, el, icon, catColor, store, track } from './ui/kit.js';
+import { SUN, LOW_SUN } from './stage.js';
+import { $, $$, el, icon, catColor, store, track, cue } from './ui/kit.js';
 
 /* Empirical potential intensity from sea temperature (DeMaria & Kaplan 1994),
  * tapered to nothing over cool water. Scaled so that a storm with everything
@@ -30,7 +31,7 @@ export class Lab {
     app.screen('lab');
     $('#bar').innerHTML = `<button class="icon-btn" id="quit" aria-label="Back to menu">${icon('back')}</button><div class="where"><b>Storm Lab</b></div>`;
     $('#quit').onclick = () => app.home();
-    $('#tools').innerHTML = `<div class="seg" role="radiogroup" aria-label="View"><button role="radio" data-l="sat">Satellite</button><button role="radio" data-l="ir">Infrared</button></div><button class="tog" id="parts" aria-pressed="false"><span>Name the parts</span></button>`;
+    $('#tools').innerHTML = `<div class="seg" role="radiogroup" aria-label="View"><button role="radio" data-l="sat">Satellite</button><button role="radio" data-l="ir">Infrared</button></div><button class="tog" id="side" aria-pressed="false" aria-label="From the side">${icon('side')}<span>From the side</span></button><button class="tog" id="parts" aria-pressed="false" aria-label="Name the parts">${icon('tag')}<span>Name the parts</span></button>`;
     const sl = (id, n, a, b, st, v, l, r) => `<label class="sl"><span><b>${n}</b><output id="o-${id}"></output></span><input id="s-${id}" type="range" min="${a}" max="${b}" step="${st}" value="${v}"><span class="ends"><em>${l}</em><em>${r}</em></span></label>`;
     $('#panel').innerHTML = `<div class="scroll"><div class="dial"><div class="kt"><b>32</b><small>kt</small></div><div class="ct"></div><div class="gauge wide"><i></i><u></u></div><p class="now" aria-live="off"></p></div>
       <div class="sls">${sl('sst', 'Water', 23, 31, 0.1, S.sst, 'cool', 'very warm')}${sl('shear', 'Wind shear', 0, 50, 1, S.shear, 'calm', 'hostile')}${sl('rh', 'Humidity', 15, 90, 1, S.rh, 'dry', 'moist')}${sl('fwd', 'Forward speed', 1, 25, 1, S.fwd, 'stalled', 'racing')}${sl('pos', 'Position', 0, 1, 0.01, 0, 'open Gulf', 'far inland')}</div>
@@ -45,9 +46,11 @@ export class Lab {
     $('#tools .seg').onclick = (e) => { const b = e.target.closest('[data-l]'); if (b) { stage.setMode(b.dataset.l); seg(); } };
     // name, degrees east and north of the center, weakest storm that shows it, label side
     const PARTS = [['Eye', 0, 0, 98, ''], ['Eyewall', -0.34, 0.34, 88, 'lt'], ['Dense overcast', 0.8, 1.05, 45, ''], ['Rainband', 1.5, -1.75, 34, ''], ['Outflow cloud', -1.35, -1.6, 50, 'lt']];
-    let parts = null;
-    $('#parts').onclick = (e) => { const on = !parts; e.currentTarget.setAttribute('aria-pressed', on); parts = on ? PARTS.map(([t, x, y, min, side]) => ({ el: el(`<span class="part ${side}"><i></i><b>${t}</b></span>`), x, y, min, lat: 0, lon: 0 })) : null; stage.setMarks(parts || []); stage.fly({ lon: stage.storms[0].lon, lat: stage.storms[0].lat, half: on ? 3.3 : HALF }, 700); };
-    const p0 = this.storm(S); stage.storms = [p0]; app.settle(); stage.fly({ lon: p0.lon, lat: p0.lat, half: HALF }, 1500);
+    let parts = null, side = false;
+    const look = (ms) => { const s = stage.storms[0], tall = stage.h > stage.w; stage.orbit = side; stage.sunGoal = side ? LOW_SUN : SUN; stage.fly({ lon: s.lon, lat: s.lat, ...(side ? { half: parts ? 2.6 : 3.6, tilt: 1.02, head: -0.9, turn: parts ? 0 : 0.05, fy: tall ? 0.05 : 0.08 } : { half: parts ? 3.3 : HALF }) }, ms); };
+    $('#side').onclick = (e) => { side = !side; e.currentTarget.setAttribute('aria-pressed', side); look(1500); clearTimeout(this.tip); if (side) cue('Drag to fly around it', ''); this.tip = setTimeout(() => { if (document.body.dataset.screen === 'lab') $('.cue')?.classList.remove('on'); }, side ? 3600 : 0); };
+    $('#parts').onclick = (e) => { const on = !parts; e.currentTarget.setAttribute('aria-pressed', on); parts = on ? PARTS.map(([t, x, y, min, side]) => ({ el: el(`<span class="part ${side}"><i></i><b>${t}</b></span>`), x, y, min, up: t === 'Rainband' ? 0.55 : 0.9, lat: 0, lon: 0 })) : null; stage.setMarks(parts || []); look(700); };
+    const p0 = this.storm(S); stage.storms = [p0]; app.settle(); look(1500); stage.globe.lean(true);
     const D = $('.dial'), kt = $('.kt b', D), ct = $('.ct', D), bar = $('.gauge i', D), mk = $('.gauge u', D), now = $('.now', D); let hold = 0;
     stage.onTick = (dt) => {
       const hrs = (dt / 1000) * HPS, mpi = mpiFromSst(S.sst); S.posNow += (S.pos - S.posNow) * (1 - Math.exp(-dt / 500));
