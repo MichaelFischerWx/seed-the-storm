@@ -295,6 +295,7 @@ export class Game {
       const p = stage.storms[this.sel], s = storms[this.sel], key = `${this.sel}|${kt5(p.v)}|${p.life < 0.05}`;
       if (key !== this._hk) { this._hk = key; hw.innerHTML = `<span class="badge" style="--c:${STORM[this.sel]}">${s.letter}</span><b>${esc(s.name)}</b>`; hk.textContent = p.life < 0.05 ? '–' : kt5(p.v); hc.textContent = p.life < 0.05 ? 'Gone' : strength(p.v, term); hs.textContent = p.life < 0.05 ? '' : `Clouds from ${cloudsOf(p, innerWidth < 900)}`; }
     };
+    stage.onTick(0);
     $('.nx').onclick = () => { chart.destroy(); if (last) this.finish(); else { this.i++; this.round(); } };
     const sh = $('.sh'); if (sh) sh.onclick = () => shareStorm(stage, R, storms[this.sel]);
     $('.plant').onclick = () => this.plant(S.best);
@@ -394,7 +395,7 @@ function trackChart(app, D, hero) {
     on = !on; b.setAttribute('aria-pressed', on); $('span', b).textContent = on ? 'Back to the strongest storm' : `See all ${all.length} storm tracks`; document.body.classList.toggle('charted', on);
     stage.goal.clouds = on ? 0.4 : 1; stage.interactive = on; stage.drift = 0; $('#tools').innerHTML = on ? `<div class="key">${CAT.map((c, i) => `<span><i style="background:${c}"></i>${['Weak', 'Storm', 'Cat 1', '2', '3', '4', '5'][i]}</span>`).join('')}</div>` : '';
     stage.tracks = on ? [...all].sort((p, q) => p.win - q.win || p.v - q.v).map((s) => ({ pts: s.pts, shade: catColor, color: '#fff', width: s.win ? 3.4 : 1.8, alpha: s.win ? 1 : 0.72 })) : [];
-    stage.setMarks(on ? all.filter((s) => s.win).map((s) => { const e = el(`<span class="part tag"><i></i><b>${esc(s.name)} ${s.v}</b></span>`); return { el: e, name: $('b', e), tag: true, lat: s.at.lat, lon: s.at.lon }; }) : []);
+    stage.setMarks(on ? all.filter((s) => s.win).sort((p, q) => q.v - p.v).map((s) => { const e = el(`<span class="part tag"><i></i><b>${esc(s.name)} ${s.v}</b></span>`); return { el: e, name: $('b', e), tag: true, lat: s.at.lat, lon: s.at.lon }; }) : []);
     if (!on) return hero();
     stage.storms = []; stage.sunGoal = SUN; stage.goal.night = 0; app.settle();
     if (one) {   // frame the busy part of the season, not the one track that ran to Greenland

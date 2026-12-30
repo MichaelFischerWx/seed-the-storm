@@ -259,7 +259,7 @@ dialog .x { position: sticky; top: -6px; justify-self: end; margin: -8px -8px -5
 /* Phones: the race cards sit on a solid tray, so no slivers of map or space show between them. */
 @media (max-width: 899px) and (orientation: portrait) {
   [data-screen=race] #panel { --tray: #081420; background: linear-gradient(var(--tray), var(--tray)) left / 10px 100% no-repeat, linear-gradient(var(--tray), var(--tray)) right / 10px 100% no-repeat, linear-gradient(var(--tray), var(--tray)) bottom / 100% calc(10px + var(--bot)) no-repeat; padding-top: 6px; }
-  .lanes:not(.n1) { --t: linear-gradient(var(--tray), var(--tray)); background: var(--t) center / 18px 18px no-repeat, var(--t) left / 9px 18px no-repeat, var(--t) right / 9px 18px no-repeat, var(--t) top / 18px 9px no-repeat, var(--t) bottom / 18px 9px no-repeat; }
+  .lanes:not(.n1) { --t: linear-gradient(var(--tray), var(--tray)); background: var(--t) center / 15px 15px no-repeat, var(--t) center / 8px 30px no-repeat, var(--t) center / 30px 8px no-repeat, var(--t) left / 5px 15px no-repeat, var(--t) right / 5px 15px no-repeat, var(--t) left / 8px 10px no-repeat, var(--t) right / 8px 10px no-repeat; }
   .lane { outline: 5px solid var(--tray); }
 }
 @media (max-width: 899px) and (orientation: landscape) and (max-height: 500px) { [data-screen=brief] #panel.open .head { display: none; } [data-screen=brief] #panel { gap: 7px; } .legend { flex: 1 1 110px; } .out { grid-template-columns: 50px 48px; padding: 0 8px; gap: 6px; } }

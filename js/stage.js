@@ -210,7 +210,7 @@ export class Stage {
   _draw(dt) {
     const c = this.ctx, d = this.di; c.restore(); c.save(); c.setTransform(d, 0, 0, d, 0, 0); this._hole(c);
     if (this.wind && this.env && !this.trip && !reducedMotion()) this._particles(dt); else { c.clearRect(0, 0, this.w, this.h); this.parts = []; }
-    if (!this.tracks.length) { this._hadTracks = false; return; }
+    if (!this.tracks.length || this.cam.tilt > 0.35) { this._hadTracks = false; return; }   // lines and badges belong to the map, not to the window seat
     const pj = projector(this.cam), a = {}, b = {};
     c.lineCap = 'round'; c.lineJoin = 'round';
     for (const t of this.tracks) {
@@ -280,8 +280,8 @@ export class Stage {
     const f = this.frame, badge = this.w < 900 ? 24 : 28;
     // Badges stand clear of the cloud they name: further out as the storm fills more of the screen.
     const off = Math.max(badge * 0.72, Math.min(this.w < 900 ? 34 : 62, this.degPx * 2.1)); this.marksEl.style.setProperty('--d', `${off.toFixed(1)}px`);
-    for (const m of this.marks) {
-      const p = m.xy ? m.xy() || { x: -999, y: -999, z: 0 } : this.px(m.lat, m.lon, m.up), out = p.z < 0.12 || p.x < f.x - 4 || p.x > f.x + f.w + 4 || p.y < f.y - 4 || p.y > f.y + f.h + 4 || (this.w < 900 && !!m.name && !m.tag && (p.y - off < f.y - 12 || p.x - off < 9));
+    for (const [mi, m] of this.marks.entries()) {
+      const p = m.xy ? m.xy() || { x: -999, y: -999, z: 0 } : this.px(m.lat, m.lon, m.up), out = p.z < 0.12 || p.x < f.x - 4 || p.x > f.x + f.w + 4 || p.y < f.y - 4 || p.y > f.y + f.h + 4 || (!!m.name && !m.tag && this.cam.tilt > 0.35) || (this.w < 900 && !!m.name && !m.tag && (p.y - off < f.y - 12 || p.x - off < 9));
       m.el.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px)`;
       m.el.classList.toggle('off', out && !m.always);
       if (!m.name) continue;
@@ -291,9 +291,9 @@ export class Stage {
       const sides = [['', x + h + w, y], ['flip', x - h - w, y], ['below', x, y + h + 10], ['above', x, y - h - 10]];
       const cost = ([side, cx, cy], k) => (cx - w < f.x + 2 || cx + w > f.x + f.w - 2 || cy < f.y + 8 || cy > f.y + f.h - 8 ? 9 : 0) + (k > 1 ? 0.6 : 0) - (side === m.side ? 0.5 : 0)
         + this.marks.filter((q) => q !== m && q.at && Math.abs(q.at.y - cy) < h + 9 && Math.abs(q.at.x - cx) < h + w).length * 2
-        + this.marks.filter((q) => q !== m && q.box && Math.abs(q.box.y - cy) < 18 && Math.abs(q.box.x - cx) < q.box.w + w).length;
+        + this.marks.filter((q, k) => q !== m && q.box && (!m.tag || (k < mi && !q.mute)) && Math.abs(q.box.y - cy) < (m.tag ? 23 : 18) && Math.abs(q.box.x - cx) < q.box.w + w).length;
       let best = sides[0], low = 99; sides.forEach((q, k) => { const c = cost(q, k); if (c < low) { low = c; best = q; } });
-      m.box = { x: best[1], y: best[2], w };
+      m.box = { x: best[1], y: best[2], w }; if (m.tag && m.mute !== low >= 1) { m.mute = low >= 1; m.name.style.visibility = m.mute ? 'hidden' : ''; }   // a crowded map keeps the strongest names
       if (m.side !== best[0]) { for (const k of ['flip', 'below', 'above']) m.el.classList.toggle(k, k === best[0]); m.side = best[0]; }
     }
   }
