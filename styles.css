@@ -87,7 +87,7 @@ input[type=range]::-moz-range-thumb { width: 21px; height: 21px; border-radius: 
 /* map labels */
 #marks { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
 #marks > * { position: absolute; left: 0; top: 0; will-change: transform; transition: opacity .25s; }
-#marks .off, #marks .gone { opacity: 0; pointer-events: none !important; }
+#marks .off, #marks .gone, #marks .hid { opacity: 0; pointer-events: none !important; }
 .mk { --b: 28px; display: flex; align-items: center; } .mk .badge { position: absolute; left: calc(var(--d) * -1 - var(--b) / 2); top: calc(var(--d) * -1 - var(--b) / 2); width: var(--b); height: var(--b); font-size: 15px; }
 .mk::before { content: ''; position: absolute; left: calc(var(--d) * -1 - 22px); top: calc(var(--d) * -1 - 22px); width: 44px; height: 44px; border-radius: 50%; }
 /* A hairline ties the badge to the storm's centre. */

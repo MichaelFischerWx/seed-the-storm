@@ -147,7 +147,7 @@ vec4 cyclone(vec2 p0, int i, out float det){
   vec2 p = p0/size; float r = length(p); det = 0.; if (r > K.y*1.12 + 3.4) return vec4(0.);
   // Turn fast at the core and slower outside, then drift out with the cirrus. Two
   // copies half a cycle apart fade in and out so nothing ever winds up.
-  float w = 1./(1. + pow(r/.85, 1.5)) + .035, x = max(0., r/re - 1.), near = exp(-x*x*.25);
+  float w = (1./(1. + pow(r/.85, 1.5)) + .035)*mix(.30, 1., smoothstep(.20, .46, A.x)), x = max(0., r/re - 1.), near = exp(-x*x*.25);
   const float T = 1.7;
   float near2 = 1. - smoothstep(.013, .030, pxs);                              // streaks are for close-ups only: on the map they would show as even grooves
   vec4 n1 = nz(p + h2(K.w*31.)*7., .13); float bend = textureLod(uNoise, p*.06 + K.w, 5.).b - .5; vec2 f = vec2(0.); float ww = 0., held = 0., all = 0., silk = 0., puff = 0.; det = 0.;
@@ -186,6 +186,7 @@ vec4 cyclone(vec2 p0, int i, out float det){
   // Land and cold water: tops warm, then the shield breaks into tatters.
   float tat = smoothstep(.30, .72, n1.r*.6 + n2.r*.4);
   f.r *= 1. - D.x*(.22 + .42*tat); f.g *= 1. - D.x*tat*.55;
+  f.g *= 1. + (n2.r*.6 + n1.g*.4 - .5)*1.5*smoothstep(.28, .48, f.r)*(1. - smoothstep(.50, .74, f.g));   // thin ice cloud is fibrous, not a flat veil
   float weak = 1. - smoothstep(.11, .22, A.x); f.r *= 1. - weak*.30; f.g *= 1. - weak*(.10 + .34*tat);   // the last swirl of low cloud is thin and full of holes
   float rag = r + (n1.r - .5)*3.2 + (n1.g - .5)*1.2;
   float W = (1. - smoothstep(K.y*.62, K.y*1.12, rag - 2.6*f.r)) * A.w * smoothstep(0., .9, held/max(all, 1e-6));
@@ -197,18 +198,20 @@ vec4 cyclone(vec2 p0, int i, out float det){
  * latitude. For each place we try four longitudes of it, keep the ones whose
  * cloudiness suits the humidity there that day, and let the wind carry them. */
 vec3 pano(vec2 at, vec2 wind, float want, float cl, float env){
-  float w[4], sum = 0.;
+  float w[4], sum = 0., la = 62. - 68.*at.y, warm = env*(1. - smoothstep(26., 34., la))*smoothstep(10., 17., la); vec2 stray = (textureLod(uNoise, at*vec2(5.3, 2.) + .3, 4.).rg - .5)*vec2(.040, .11);   // the joins wander, never along a straight line
   for (int k = 0; k < 4; k++){                                                 // k = 0 is the sky as it was; the rest step in where it does not fit
-    vec2 m = textureLod(uSky, at + vec2(float(k)*.2617 + .09, 0.), 6.).rg;
-    float d = env*(m.r*.85 + m.g*.12 - want)/.13; w[k] = exp(-d*d - float(k)*mix(9., .55, env)) + .0004; sum += w[k];
+    vec2 m = textureLod(uSky, at + stray + vec2(float(k)*.2617 + .09, 0.), 6.6).rg;
+    float d = env*(m.r*.85 + m.g*.12 - want)/.16, deck = warm*smoothstep(.16, .40, m.g)*(1. - smoothstep(.05, .22, m.r));   // the honeycomb decks of cold water do not belong over warm seas
+    w[k] = exp(-float(k)*mix(9., .45, env) - deck*2.4)/(1. + d*d*(1. + .5*d*d)); sum += w[k];   // long tails: where nothing fits well the choice must still change slowly, or cloud decks end in a clean cut
   }
   float raw = log2(px/cl*4096./180.) - .1, lod = clamp(raw, 0., 8.), ww = 0.; vec3 f = vec3(0.);
+  vec2 fray = textureLod(uNoise, at*vec2(17., 6.4) + .7, max(0., log2(px*48.))).rg - .5;
   for (int j = 0; j < 2; j++){
     float ph = fract(uTime/18. + float(j)*.5), wt = smoothstep(.28, .72, 1. - abs(2.*ph - 1.)); if (wt < .004) continue;
     vec2 c = at - wind*(ph - .5)*.09*vec2(1./(180.*cl), -1./68.);
     f.b += wt*fine(c*vec2(180.*cl, 68.), px);
     for (int k = 0; k < 4; k++){
-      float pw = w[k]/sum - .12; if (pw < 0.) continue;
+      float pw = w[k]/sum - .12 + env*(k == 0 ? fray.x : k == 1 ? -fray.x : k == 2 ? fray.y : -fray.y)*.34*(1. - w[k]/sum); if (pw < 0.) continue;
       vec2 v = textureLod(uSky, c + vec2(float(k)*.2617 + .09, 0.), lod).rg;
 #ifdef TILT
       vec2 u = c + vec2(float(k)*.2617 + .09, 0.); float l2 = max(lod + .8, 1.6);
@@ -216,7 +219,7 @@ vec3 pano(vec2 at, vec2 wind, float want, float cl, float env){
       else { vec4 t, q; spline(u, vec2(textureSize(uSky, 0))*exp2(-l2), t, q);
         v.r = dot(q, vec4(textureLod(uSky, t.xy, l2).r, textureLod(uSky, t.zy, l2).r, textureLod(uSky, t.xw, l2).r, textureLod(uSky, t.zw, l2).r)); }
 #endif
-      pw *= wt*(.25 + v.g); pw *= pw; f.rg += v*pw; ww += pw;
+      pw *= wt*(.32 + v.g); pw *= pw; f.rg += v*pw; ww += pw;
     }
   }
   f.rg /= max(ww, 1e-7); return f;
@@ -231,7 +234,7 @@ vec2 sky(vec2 ll, out float det){
   float mid = smoothstep(24., 40., abs(ll.y)), wet = smoothstep(.36, .84, rh);
   float want = mix(.05, .46, wet) + mid*(vort - .5)*1.3 + mid*.06;
   // South of the equator the same sky is flipped, so its storms turn the right way there too.
-  float north = smoothstep(-5.2, -.8, ll.y); vec3 g = vec3(0.);
+  float north = smoothstep(-1.3, 1.3, ll.y + (textureLod(uNoise, ll*.045, 1.).r - .5)*7. + (textureLod(uNoise, ll*.16, 1.).g - .5)*2.); vec3 g = vec3(0.);
   if (north > 0.) g += north*pano(vec2(ll.x/180. + uEnvT.z, (62. - la)/68.), wind, want, cl, inBand);
   if (north < 1.) g += (1. - north)*pano(vec2(ll.x/180. + .41 + uEnvT.z*2., (62. - lb)/68.), wind*vec2(1., -1.), want, cl, 0.);
   vec2 f = g.rg; det = g.b;

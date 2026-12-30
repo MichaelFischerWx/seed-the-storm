@@ -5,7 +5,7 @@ import { strength } from './sim/story.js';
 import { smooth } from './gfx/look.js';
 import { unlock } from './notes.js';
 import { Slice } from './gfx/slice.js';
-import { SUN, LOW_SUN, HEAD } from './stage.js';
+import { SUN, LOW_SUN, SUNWARD } from './stage.js';
 import { $, $$, el, icon, catColor, store, track, cue } from './ui/kit.js';
 
 /* Empirical potential intensity from sea temperature (DeMaria & Kaplan 1994),
@@ -48,7 +48,7 @@ export class Lab {
     // name, degrees east and north of the center, weakest storm that shows it, label side, most shear it survives
     const PARTS = [['Eye', 0, 0, 98, '', 24], ['Eyewall', -0.34, 0.34, 88, 'lt', 27], ['Dense overcast', 0.8, 1.05, 45, ''], ['Rainband', 1.5, -1.75, 34, ''], ['Outflow cloud', -1.35, -1.6, 50, 'lt']];
     let parts = null, side = false;
-    const look = (ms) => { const s = stage.storms[0], tall = stage.h > stage.w; stage.orbit = side; stage.sunGoal = side ? LOW_SUN : SUN; stage.fly({ lon: s.lon, lat: s.lat, ...(side ? { half: parts ? 2.6 : 3.6, tilt: 1.02, head: HEAD, turn: parts ? 0 : 0.05, fy: tall ? 0.05 : 0.08 } : { half: parts ? 4.3 : HALF }) }, ms); };
+    const look = (ms) => { const s = stage.storms[0], tall = stage.h > stage.w; stage.orbit = side; stage.sunGoal = side ? LOW_SUN : SUN; stage.fly({ lon: s.lon, lat: s.lat, ...(side ? { half: parts ? 2.6 : 3.6, tilt: 1.02, head: SUNWARD, turn: parts ? 0 : 0.05, fy: tall ? 0.05 : 0.08 } : { half: parts ? 4.3 : HALF }) }, ms); };
     $('#side').onclick = (e) => { side = !side; e.currentTarget.setAttribute('aria-pressed', side); look(1500); clearTimeout(this.tip); if (side) cue('Drag to fly around it', ''); this.tip = setTimeout(() => { if (document.body.dataset.screen === 'lab') $('.cue')?.classList.remove('on'); }, side ? 3600 : 0); };
     // Cut the storm open. The labels are on from the start here: this view is for reading.
     const INSIDE = innerWidth < 900 ? [['in', 'Air flows in', ''], ['wall', 'Eyewall', ''], ['tow', 'Tall thunderstorms', ''], ['eye', 'Eye', 'lt'], ['out', 'Air flows out', 'lt'], ['dry', 'Dry air', ''], ['warm', 'Warm water', ''], ['cold', 'Cold water', '']]
@@ -82,7 +82,15 @@ export class Lab {
       const old = stage.storms[0]; stage.storms = [{ ...st, v: S.v, clock: old ? old.clock : 5 }];
       if (!stage.trip) { stage.cam.lat += (st.lat - stage.cam.lat) * (1 - Math.exp(-dt / 400)); stage.cam.lon = st.lon; }
       if (stage.scene) { stage.scene.set({ v: S.v, shear: S.shear, rh: S.rh, sst: S.sst, land: lf, cool: Math.max(0, Math.min(1, (1 - wake(S.v, e)) * 1.25)) }, dt); if (inner) inner.forEach((q) => { const p = stage.scene.part(q.id), f = stage.frame; q.el.classList.toggle('gone', !p); if (!p) return; const n = (q.w = q.w || $('b', q.el).offsetWidth) + 22; q.el.classList.toggle('lt', q.at.startsWith('lt') ? p.x - n > f.x : p.x + n > f.x + f.w); }); }
-      if (parts) parts.forEach((q) => { const k = 1 - Math.exp(-dt / 260); q.x += (q.gx - q.x) * k; q.y += (q.gy - q.y) * k; q.lat = st.lat + q.y; q.lon = st.lon + q.x / Math.cos((st.lat * Math.PI) / 180); q.el.classList.toggle('gone', S.v < q.min || S.shear > q.most || st.decay > 0.5); const p = stage.px(q.lat, q.lon, q.up), f = stage.frame, n = (q.w = q.w || $('b', q.el).offsetWidth) + 26; q.el.classList.toggle('lt', q.side === 'lt' ? p.x - n > f.x : p.x + n > f.x + f.w); });
+      if (parts) parts.forEach((q) => { const k = 1 - Math.exp(-dt / 260); if (q.t === 'Eyewall') { q.gx = side ? -0.1 : q.hx; q.gy = side ? -0.55 : q.hy; }   // beside the eye on screen, from either view
+        q.x += (q.gx - q.x) * k; q.y += (q.gy - q.y) * k; q.lat = st.lat + q.y; q.lon = st.lon + q.x / Math.cos((st.lat * Math.PI) / 180); q.el.classList.toggle('gone', S.v < q.min || S.shear > q.most || st.decay > 0.5); });
+      if (parts) {                                          // each name on its better side; where two would collide, the less important one steps back
+        const f = stage.frame, taken = []; for (const t of ['Eye', 'Eyewall', 'Rainband', 'Dense overcast', 'Outflow cloud']) {
+          const q = parts.find((z) => z.t === t); if (!q || q.el.classList.contains('gone')) continue; const p = stage.px(q.lat, q.lon, q.up), n = (q.w = q.w || $('b', q.el).offsetWidth) + 14, was = q.now || q.side;
+          const box = (s) => (s === 'lt' ? [p.x - n, p.x] : [p.x, p.x + n]), bad = (s) => { const [a, b] = box(s); return (a < f.x + 4 || b > f.x + f.w - 4 ? 2 : 0) + taken.filter((z) => a < z[1] && b > z[0] && Math.abs(z[2] - p.y) < 23).length * 2 + (s === was ? 0 : 1); };
+          const s = bad('lt') < bad('') ? 'lt' : '', hide = bad(s) > 1; q.now = s; q.el.classList.toggle('lt', s === 'lt'); q.el.classList.toggle('hid', hide); if (!hide) taken.push([...box(s), p.y]);
+        }
+      }
       const goal = lf > 0.5 ? 15 : steadyState(e), v = kt5(S.v);
       if (this._v !== v) { this._v = v; kt.textContent = v; ct.textContent = strength(S.v); bar.style.background = catColor(S.v); }
       bar.style.width = `${(Math.min(165, S.v) / 165) * 100}%`; mk.style.left = `${(Math.min(165, goal) / 165) * 100}%`; mk.hidden = goal < 20;
