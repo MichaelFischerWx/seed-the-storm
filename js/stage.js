@@ -269,7 +269,7 @@ export class Stage {
     // Badges stand clear of the cloud they name: further out as the storm fills more of the screen.
     const off = Math.max(badge * 0.72, Math.min(this.w < 900 ? 34 : 62, this.degPx * 2.1)); this.marksEl.style.setProperty('--d', `${off.toFixed(1)}px`);
     for (const m of this.marks) {
-      const p = m.xy ? m.xy() || { x: -999, y: -999, z: 0 } : this.px(m.lat, m.lon, m.up), out = p.z < 0.12 || p.x < f.x - 4 || p.x > f.x + f.w + 4 || p.y < f.y - 4 || p.y > f.y + f.h + 4 || (this.w < 900 && !!m.name && !m.tag && p.y - off < f.y - 12);
+      const p = m.xy ? m.xy() || { x: -999, y: -999, z: 0 } : this.px(m.lat, m.lon, m.up), out = p.z < 0.12 || p.x < f.x - 4 || p.x > f.x + f.w + 4 || p.y < f.y - 4 || p.y > f.y + f.h + 4 || (this.w < 900 && !!m.name && !m.tag && (p.y - off < f.y - 12 || p.x - off < 9));
       m.el.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px)`;
       m.el.classList.toggle('off', out && !m.always);
       if (!m.name) continue;
@@ -295,6 +295,9 @@ export function stormAt(s, hr) {
     let m = 0, eye = 0, last = -1; s._pk = T.map((p) => (m = Math.max(m, p.v)));
     // A finished eyewall replacement leaves a wide eye that tightens over a few days.
     // Which way the cloud shield leans: the shear, smoothed over about a day so it swings rather than flips.
+    // Cloud answers slowly: shear and decay take about half a day to reshape it, and recovery a day.
+    let sh = T[0].shear, dc = 0; s._felt = T.map((p) => (sh += (p.shear - sh) * 0.13));
+    s._fade = T.map((p, q) => { const x = Math.max(p.lf * 0.9, smooth(0.35, 0.85, (s._pk[q] - p.v) / s._pk[q]) * 0.75); return (dc += (x - dc) * (x > dc ? 0.13 : 0.06)); });
     let x = 0, y = 0; const V = T.map((p) => { const k = 0.05; x += (Math.cos(p.dir) * p.shear + 2 - x) * k; y += (Math.sin(p.dir) * p.shear + 1.5 - y) * k; return [x, y]; }); x = V[V.length - 1][0]; y = V[V.length - 1][1];
     s._lean = V.map(() => 0); for (let q = V.length - 1; q >= 0; q--) { x += (V[q][0] - x) * 0.05; y += (V[q][1] - y) * 0.05; s._lean[q] = Math.atan2(y, x); }
     s._eye = T.map((p) => { if (p.erc >= 0) { last = p.erc; return 1 + eye; } if (last > 0.9) eye = 0.65; last = -1; eye *= 0.975; return 1 + eye; });
@@ -304,7 +307,7 @@ export function stormAt(s, hr) {
   const spent = s.end === 'merged' || s.end === 'dissipated' || s.end === 'left-basin' || s.end === 'left-map';
   return {
     lat, size: girth, ring: a.erc >= 0 ? (b.erc >= 0 ? lerp(a.erc, b.erc, w) : a.erc) : -1, eye: s._eye[i], lon: a.lon + wrap(b.lon - a.lon) * w, v, peak: pk, shear: lerp(a.shear, b.shear, w), mpi: lerp(a.mpi, b.mpi, w), m: lerp(a.m, b.m, w), lf,
-    decay: Math.max(lf * 0.9, smooth(0.35, 0.85, (pk - v) / pk) * 0.75), dir: a.dir + turn * w, lean: l0 + swing(l0, l1) * w, seed: s.look, cast: s.cast, done: spent && hr >= last,
+    felt: lerp(s._felt[i], s._felt[Math.min(last, i + 1)], w), decay: lerp(s._fade[i], s._fade[Math.min(last, i + 1)], w), dir: a.dir + turn * w, lean: l0 + swing(l0, l1) * w, seed: s.look, cast: s.cast, done: spent && hr >= last,
     life: spent ? 1 - smooth(0, 14, hr - last) : 1,
   };
 }

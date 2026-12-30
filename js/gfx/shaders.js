@@ -417,6 +417,13 @@ void main(){
   float shelf = smoothstep(-7., 0., coast*32.) * (1.-land);
   sea += vec3(.002,.008,.008)*shelf*shelf;
   sea *= .90 + .20*textureLod(uNoise, eq*vec2(6., 3.), max(0., log2(6.*512./(TAU*R)))).r;   // plankton and swell: no two patches of sea are quite the same blue
+  float past = clamp(log2(TAU*R/6144./sqrt(max(.1, away*away))) - .3, 0., 2.6);        // zoomed in beyond the map's own pixels: carry on with invented detail
+  if (past > 0. && land > 0.){
+    vec2 gp = eq*vec2(360.*max(.2, cos(ll.y/DEG)), 180.); float px = log2(512.*360./(TAU*R)*max(1., away));
+    vec2 ga = vec2(-gp.y, gp.x), gb = mat2(.88, .47, -.47, .88)*gp;             // each turned its own way, so no grain shows
+    float bump = (textureLod(uNoise, gb*.31, max(0., px - 1.7)).r - .5)*.45 + (textureLod(uNoise, ga*.61 + .37, max(0., px - .7)).r - .5)*.5 + (textureLod(uNoise, gp*.97 + .71, max(0., px)).r - .5)*.5 + (textureLod(uNoise, ga*2.3 + .13, max(0., px + 1.2)).r - .5)*.45;
+    fine *= exp2(bump*past*.85);
+  }
   day *= fine; vec3 ground = day*1.62/(1. + .85*day) + vec3(.005,.009,.015);
   vec3 col = mix(sea, ground, land);
   // Sunlight on the water: a broad sheen with a brighter heart, as wide as the waves are rough.
@@ -444,7 +451,7 @@ void main(){
     lit += w*c.b*mix(.66, 1.02, smoothstep(0., .95, .5*(a0 + a1)/max(H, 1e-5))); tall += w*c.r; gc += w*q; W += w; T -= w;
     if (T < .015 || t1 >= tb) break; t = t1; a0 = a1;
   }
-  vec4 here = cl(toScreen(g0)), c = vec4(tall, 0., 0., 0.); float A = min(1., W*1.02), sh = here.a; lit = W > 1e-3 ? lit/W*.86 : 1.; gc = W > 1e-3 ? normalize(gc) : g0;
+  vec4 here = cl(toScreen(g0)), c = vec4(tall, 0., 0., 0.); float A = min(1., W*1.02), sh = here.a; lit = W > 1e-3 ? lit/W*.86 : 1.; lit = mix(pow(max(lit, 0.), 1.35)*.93, lit, uNightAmt); gc = W > 1e-3 ? normalize(gc) : g0;
   c.g = sqrt(A);
 #else
   float h1 = max(dpr*1.1, .9/uCloudScale), h2 = max(dpr*3.4, 2.2/uCloudScale);   // never finer than the cloud field itself

@@ -91,7 +91,9 @@ Each frame, a shader rebuilds every storm from up to four of those scenes, chose
 - **Eyewall replacement** adds a second ring that closes in, with a gap inside it, and leaves
   a wide eye behind. **Land and cool water** warm the tops and break up the shield.
 - **Fine detail is added close up.** The scenes run out of pixels when a storm fills the screen, so faint spiral
-  streaks on high cloud and small cumulus elsewhere are generated. They follow the real cloud but are not data.
+  streaks on high cloud, small cumulus and close-up ground texture are generated. They follow the real picture but are not data.
+- **The picture has inertia.** Shear, landfall and decay reshape a storm's cloud over about half a day, so scenes
+  dissolve rather than flip. This only affects the drawing.
 - The four storms of a round never share a scene. The debrief says whose clouds you are looking at.
 
 The sky between the storms is four storm-free Pacific days joined into one picture that is

@@ -53,7 +53,7 @@ export function facts(s) {
 /* Why a storm topped out where it did. `mid` is the name inside a sentence, for
  * storms called "Your storm" or "This storm". */
 export function fate(s, f = facts(s)) {
-  const back = f.again > 0 && !['land', 'merged', 'basin', 'north'].includes(f.stop) ? ` It rallied to ${kt5(f.againV)} kt on ${day(f.again)}, ${kt5(f.againV) >= f.peak ? 'level with' : 'just short of'} its first peak.` : '';
+  const back = f.again > 0 && !['land', 'merged', 'basin', 'north'].includes(f.stop) ? f.stop === 'eyewall' && kt5(f.againV) < f.peak ? ` The closest it came was ${kt5(f.againV)} kt on ${day(f.again)}.` : ` It rallied to ${kt5(f.againV)} kt on ${day(f.again)}, ${kt5(f.againV) >= f.peak ? 'level with' : 'just short of'} its first peak.` : '';
   return stopped(s, f) + back;
 }
 function stopped(s, f) {
