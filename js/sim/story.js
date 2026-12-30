@@ -74,12 +74,22 @@ function stopped(s, f) {
   }
 }
 
+/* The same in one line, for the top of the results. */
+export function whyShort(w, all) {
+  const f = facts(w), rest = all.filter((s) => s !== w).map((s) => facts(s)), best = [];
+  if (rest.every((r) => r.upShear > f.upShear + 0.7)) best.push(`the least shear (${Math.round(f.upShear)} kt)`);
+  if (rest.every((r) => r.upRh < f.upRh - 1)) best.push(`${f.upRh < 55 ? 'the least dry' : 'the moistest'} air (${Math.round(f.upRh)}%)`);
+  if (rest.every((r) => r.upMpi < f.upMpi - 1.5)) best.push(`the highest ocean limit (${kt5(f.topMpi)} kt)`);
+  if (best.length) return `It had ${best.length > 2 ? `${best[0]}, ${best[1]} and ${best[2]}` : best.join(' and ')}.`;
+  return rest.every((r) => r.pk < f.pk - 5) ? `It kept growing the longest: ${(f.pk / 24).toFixed(1)} days.` : `It had the best mix: ${Math.round(f.upShear)} kt of shear, ${Math.round(f.upRh)}% humidity and an ocean limit of ${kt5(f.topMpi)} kt.`;
+}
+
 /* Why the winner won, against the rest of the field. */
 export function whyWinner(w, all) {
   const f = facts(w), rest = all.filter((s) => s !== w).map((s) => facts(s)), best = [];
   if (rest.every((r) => r.upShear > f.upShear + 0.7)) best.push('the least shear');
   if (rest.every((r) => r.upRh < f.upRh - 1)) { const q = f.upRh < 55 ? 'least dry' : 'moistest'; best.push(best.length ? `the ${q}` : `the ${q} air`); }
-  if (rest.every((r) => r.upMpi < f.upMpi - 1.5)) best.push('the most fuel');
+  if (rest.every((r) => r.upMpi < f.upMpi - 1.5)) best.push('the highest ocean limit');
   const longest = rest.every((r) => r.pk < f.pk - 5), list = best.length > 2 ? `${best[0]}, ${best[1]} and ${best[2]}` : best.join(' and ');
   return `On the way to its peak, ${w.name} averaged ${Math.round(f.upShear)} kt of shear and ${Math.round(f.upRh)}% humidity, over water that ${kt5(w.peakV) > kt5(f.topMpi) ? `supports about ${kt5(f.topMpi)} kt in a normal year. It went past that, as about 1 in 75 real storms does` : `could support up to ${kt5(f.topMpi)} kt`}. ${best.length ? `That was ${list} of the four.` : longest ? `None of those was the best on the map, but it had the longest run before anything stopped it: ${(f.pk / 24).toFixed(1)} days.` : 'None of those was the best on the map, but together they were the best combination.'}`;
 }

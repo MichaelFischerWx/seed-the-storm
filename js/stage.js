@@ -130,7 +130,8 @@ export class Stage {
   zoom(k) { this.trip = null; this.free = true; const m = Math.min(this.frame.w, this.frame.h); this.cam.R = Math.max(m * 0.45, Math.min(m * 9, this.cam.R * k)); this.parts = []; }
 
   // ---- layers & data -------------------------------------------------------
-  setEnv(env) { this.env = env; this.globe.setEnv(packEnv(env, RACE_DAYS + 2)); this.globe.setMpi(packMpi(env)); this.parts = []; }
+  /* Each round's weather brings its own background sky, always the same one for the same date. */
+  setEnv(env) { this.env = env; const k = Math.sin((env.year || 0) * 12.9898 + (env.month || 0) * 78.233 + (env.start || 0) * 3.7) * 43758.5453; this.view.sky = k - Math.floor(k); this.globe.setEnv(packEnv(env, RACE_DAYS + 2)); this.globe.setMpi(packMpi(env)); this.parts = []; }
   /* Fetch the cloud pictures these storms will need: the opening ones first (the
    * promise waits for those, briefly), then the rest of their lives. */
   dress(storms) {
@@ -196,6 +197,7 @@ export class Stage {
     if (this._n < (this._ms > 50 ? 12 : 45)) return;
     const q = this.globe.quality;
     if (this.fine && this._ms > 19.5) { this.fine = false; this.globe.resize(this.w, this.h, this._dpr()); this._n = 0; return; }
+    if (this._ms > 30 && q <= 0.4) this.globe.plain = true;                    // struggling: skip the finishing lens from here on
     if (this._ms > 26 && q > 0.36) { this.globe.quality = Math.max(0.36, q * (this._ms > 50 ? 0.7 : 0.86)); this._n = 0; }
     else if (this._ms > 34 && this.cap > 0.7) { this.cap = Math.max(0.7, this.cap * 0.8); this.globe.resize(this.w, this.h, this._dpr()); this._n = 0; }
     else if (this._ms < 17.6 && q < 1) { this.globe.quality = Math.min(1, q * 1.05); this._n = 15; }
@@ -226,6 +228,16 @@ export class Stage {
       } else { line(); c.stroke(); } c.setLineDash([]);
       if (t.ticks) for (let h = 24; h < n; h += 24) { const p = t.pts[h]; pj(p.lon, p.lat, a); if (a.z < 0) continue; c.beginPath(); c.arc(a.x, a.y, t.labels ? 9 : 3, 0, 7); c.fillStyle = t.labels ? '#0a1824' : t.color; c.fill(); if (t.labels) { c.lineWidth = 1.5; c.stroke(); c.fillStyle = '#fff'; c.font = '700 11px Archivo, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(h / 24, a.x, a.y + 0.5); } }
       c.globalAlpha = 1;
+    }
+    if (!this.tracks.some((t) => t.labels || t.shade)) this._clear(c);
+  }
+
+  /* Track lines stop short of the storms, so they never cross out an eye. */
+  _clear(c) {
+    for (const s of this.storms) {
+      if (s.life != null && s.life < 0.05) continue; const p = this.px(s.lat, s.lon); if (p.z < 0) continue;
+      const boost = this.sizeBoost != null ? this.sizeBoost : Math.max(1, Math.min(1.6, 11 / this.degPx)), r = Math.max(9, Math.min(110, 1.7 * boost * (s.size || 1) * this.degPx)), g = c.createRadialGradient(p.x, p.y, r * 0.35, p.x, p.y, r);
+      g.addColorStop(0, '#000'); g.addColorStop(1, 'transparent'); c.globalCompositeOperation = 'destination-out'; c.globalAlpha = 1; c.fillStyle = g; c.beginPath(); c.arc(p.x, p.y, r, 0, 7); c.fill(); c.globalCompositeOperation = 'source-over';
     }
   }
 

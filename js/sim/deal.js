@@ -66,8 +66,8 @@ Walnut Walrus Whisper Willow Wisteria Wren Xenon Xylem Yarrow Yew Yonder Yucca Z
 const ALIKE = { I: 'J', J: 'I', O: 'Q', Q: 'O', U: 'V', V: 'U', M: 'W', W: 'M' };             // badges that are hard to tell apart
 
 /* n names with different first letters, in alphabetical order like a real season's list. */
-function christen(r, n) {
-  const by = {}, out = []; for (const x of NAMES) (by[x[0]] = by[x[0]] || []).push(x);
+function christen(r, n, used) {
+  const by = {}, out = []; for (const x of NAMES) if (!used || !used.has(x)) (by[x[0]] = by[x[0]] || []).push(x);
   let L = Object.keys(by);
   while (out.length < n) { const k = pick(r, L); out.push(pick(r, by[k])); L = L.filter((x) => x !== k && x !== ALIKE[k]); }
   return out.sort();
@@ -112,11 +112,11 @@ export const startIndex = (env, dayFrac) => Math.floor(dayFrac * Math.max(1, env
  * keep the foursome with a clear winner and a spread of fates. One deal in five
  * is a trap, where the storm starting in the calmest air still loses; any more
  * and the game would teach people to distrust low shear. */
-export function deal(r, env, basin, frac) {
+export function deal(r, env, basin, frac, used) {
   let best = null, top = 0;
   for (let t = 0; t < 8; t++) {
     env.start = startIndex(env, t ? r() : frac);
-    const d = tryDeal(r, env, basin, 4), pk = d.length === 4 ? Math.max(...d.map((s) => s.peakV)) : 0;
+    const d = tryDeal(r, env, basin, 4, used), pk = d.length === 4 ? Math.max(...d.map((s) => s.peakV)) : 0;
     if (pk > top) { top = pk; best = { d, start: env.start }; }
     if (top >= 60) break;
   }
@@ -125,18 +125,18 @@ export function deal(r, env, basin, frac) {
 }
 /* A whole round: date, weather, storms. In a quiet month nothing may grow on any
  * start day; then try another year rather than ask people to rank four duds. */
-export async function dealRound(r, key, month, onProgress) {
+export async function dealRound(r, key, month, onProgress, used) {
   const basin = BASINS[key]; let pick = null;
   for (let t = 0; t < 4; t++) {
     const d = await drawDate(r, month), env = await loadMonth(d.year, month, onProgress); env.basin = key; env.atlantic = key === 'atl';
-    const { storms, top } = deal(r, env, basin, d.dayFrac);
+    const { storms, top } = deal(r, env, basin, d.dayFrac, used);
     if (storms.length && (!pick || top > pick.top)) pick = { env, storms, top, start: env.start, tries: t };
     if (pick && pick.top >= 52) break;
   }
   if (!pick) throw new Error('no storms could form here');
   pick.env.start = pick.start; return pick;
 }
-function tryDeal(r, env, basin, n) {
+function tryDeal(r, env, basin, n, used) {
   const tricky = r() < 0.2, goal = 78 + 72 * r();            // the winner's peak to aim for, so no one category is a safe call
   const pool = [];
   for (let t = 0; t < 900 && pool.length < 26; t++) {
@@ -171,6 +171,6 @@ function tryDeal(r, env, basin, n) {
     const q = merit(G, whim); if (!best || q > best.q) best = { G, q };
   }
   if (!best) return [];
-  const names = christen(r, best.G.length), cast = (r() * 1000) | 0;
+  const names = christen(r, best.G.length, used), cast = (r() * 1000) | 0;
   return best.G.map((res, i) => ({ ...res, i, letter: names[i][0], name: names[i], kin: names, look: r(), cast: cast + i, size: sizeOf(res.seed, basin.key) }));
 }

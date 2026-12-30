@@ -178,6 +178,7 @@ vec4 cyclone(vec2 p0, int i, out float det){
   // Land and cold water: tops warm, then the shield breaks into tatters.
   float tat = smoothstep(.30, .72, n1.r*.6 + n2.r*.4);
   f.r *= 1. - D.x*(.22 + .42*tat); f.g *= 1. - D.x*tat*.55;
+  float weak = 1. - smoothstep(.11, .22, A.x); f.r *= 1. - weak*.30; f.g *= 1. - weak*(.10 + .34*tat);   // the last swirl of low cloud is thin and full of holes
   float rag = r + (n1.r - .5)*3.2 + (n1.g - .5)*1.2;
   float W = (1. - smoothstep(K.y*.62, K.y*1.12, rag - 2.6*f.r)) * A.w * smoothstep(0., .9, held/max(all, 1e-6));
   return vec4(clamp(f, 0., 1.), W, r);
@@ -223,8 +224,8 @@ vec2 sky(vec2 ll, out float det){
   float want = mix(.05, .46, wet) + mid*(vort - .5)*1.3 + mid*.06;
   // South of the equator the same sky is flipped, so its storms turn the right way there too.
   float north = smoothstep(-5.2, -.8, ll.y); vec3 g = vec3(0.);
-  if (north > 0.) g += north*pano(vec2(ll.x/180., (62. - la)/68.), wind, want, cl, inBand);
-  if (north < 1.) g += (1. - north)*pano(vec2(ll.x/180. + .41, (62. - lb)/68.), wind*vec2(1., -1.), want, cl, 0.);
+  if (north > 0.) g += north*pano(vec2(ll.x/180. + uEnvT.z, (62. - la)/68.), wind, want, cl, inBand);
+  if (north < 1.) g += (1. - north)*pano(vec2(ll.x/180. + .41 + uEnvT.z*2., (62. - lb)/68.), wind*vec2(1., -1.), want, cl, 0.);
   vec2 f = g.rg; det = g.b;
   wet = smoothstep(.30, .80, rhHere); f.r *= mix(.72, 1.06, wet); f.g *= mix(.76, 1.03, wet);   // and thin it where that day was locally dry
   // Over land the sky was borrowed from the sea, so thin it, and clear the deserts.
@@ -535,7 +536,7 @@ void main(){
     }
     float lum = dot(col, vec3(.33));
     vec3 under = mix(vec3(lum)*.55, vec3(lum), .5);
-    vec3 mixd = lc*(.62 + .55*lum) ;
+    vec3 mixd = lc*(.84 + .40*lum);
     col = mix(col, mix(under, mixd, a), uLayerMix*band);
     col = mix(col, mix(vec3(.07,.09,.12), vec3(.16,.18,.20), dot(day, vec3(1.)))+lum*.22, uLayerMix*land*(uLayer > 1.5 && uLayer < 2.5 ? .88 : .55));
     // Past the equator (and 60 N) there is no weather on file: one dark, even tone, so it reads as unknown.
@@ -551,5 +552,41 @@ void main(){
   float aa = smoothstep(1., -1., edge);
   col = mix(space, col, aa);
   col += (fract(sin(dot(f, vec2(12.9898,78.233)))*43758.5453) - .5)/255.;
+#ifdef TILT
+  o = vec4(col*uFade, uRound > 0. ? 1. : 1. - .95*smoothstep(.62, .34, mu)*smoothstep(3., 9., -edge))*mask;   // tells the lens how much hazy air lies in between
+#else
   o = vec4(col*uFade, 1.)*mask;
+#endif
+}`;
+
+/* Side view only, over the finished picture. Real cameras never draw a hard one-pixel edge:
+ * smooth the outline of tall cloud along its own direction (after FXAA by Timothy Lottes), and
+ * let the brightest cloud and the glowing horizon spill a little light, as a lens does. */
+export const LENS = `#version 300 es
+#define TILT
+precision highp float; out vec4 o;
+uniform sampler2D uPic; uniform vec4 uLens;            // offset in the canvas, how much glow, fade
+float lum(vec3 c){ return dot(c, vec3(.30, .59, .11)); }
+vec3 soft(vec2 p, float lod){                           // B-spline, so the small copies enlarge without squares
+  vec2 n = vec2(textureSize(uPic, int(lod))), q = p*n - .5, i = floor(q), f = q - i;
+  vec2 w0 = (1.-f)*(1.-f)*(1.-f)/6., w3 = f*f*f/6., w1 = (4. - 6.*f*f + 3.*f*f*f)/6., w2 = 1.-w0-w1-w3, g0 = w0+w1, g1 = w2+w3, a = (i - .5 + w1/g0)/n, b = (i + 1.5 + w3/g1)/n;
+  return g0.y*(g0.x*textureLod(uPic, a, lod).rgb + g1.x*textureLod(uPic, vec2(b.x, a.y), lod).rgb) + g1.y*(g0.x*textureLod(uPic, vec2(a.x, b.y), lod).rgb + g1.x*textureLod(uPic, b, lod).rgb);
+}
+void main(){
+  vec2 px = 1./vec2(textureSize(uPic, 0)), p = (gl_FragCoord.xy - uLens.xy)*px;
+  #define AT(x, y) textureLod(uPic, p + vec2(x, y)*px, 0.).rgb
+  vec3 m = AT(0., 0.); float M = lum(m), a = lum(AT(-1., 1.)), b = lum(AT(1., 1.)), c = lum(AT(-1., -1.)), d = lum(AT(1., -1.)), lo = min(M, min(min(a, b), min(c, d))), hi = max(M, max(max(a, b), max(c, d)));
+  float hard = smoothstep(.07, .19, hi - lo);              // only true edges: fine texture is left alone, or crisped a touch
+  vec3 plain = m + clamp((M - (a + b + c + d)*.25)*.22, -.03, .03);
+  if (hard > 0.){
+    vec2 dir = vec2(c + d - a - b, a + c - b - d); float cut = max((a + b + c + d)*.03, .008);
+    dir = clamp(dir/(min(abs(dir.x), abs(dir.y)) + cut), -8., 8.);
+    vec3 A = .5*(AT(dir.x*(-1./6.), dir.y*(-1./6.)) + AT(dir.x/6., dir.y/6.)), B = A*.5 + .25*(AT(dir.x*-.5, dir.y*-.5) + AT(dir.x*.5, dir.y*.5)); float q = lum(B);
+    m = mix(plain, q < lo || q > hi ? A : B, hard);
+  } else m = plain;
+  // Toward the horizon the picture is smoothed a little, as haze does; it also hides the steps taken through far cloud.
+  float far = 1. - textureLod(uPic, p, 0.).a; if (far > .01) m = mix(m, .125*(AT(-.7, -.6) + AT(.7, -.6) + AT(-.7, .6) + AT(.7, .6) + AT(-1.7, -.5) + AT(1.7, .5) + AT(-.6, 1.4) + AT(.6, -1.4)), far);
+  vec3 g = max(soft(p, 4.) - .40, 0.)*.55 + max(soft(p, 6.) - .30, 0.)*.45;
+  m = 1. - (1. - m)*(1. - g*uLens.z);
+  o = vec4(m + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898,78.233)))*43758.5453) - .5)/255., 1.);
 }`;

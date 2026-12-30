@@ -6,7 +6,7 @@
  * there?". Drag or arrow-key anywhere to move time; the globe follows.
  */
 import { CAT_MIN, kt5, catIndex, CAT_SHORT } from '../sim/model.js';
-import { STORM, CAT, shearColor, airColor, heatColor, el, esc } from './kit.js';
+import { STORM, CAT, shearColor, favor, el, esc } from './kit.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const s = (n, a) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); return e; };
@@ -15,9 +15,9 @@ export function raceChart(host, storms, o) {
   let sel = o.sel, hr = o.hr;
   const end = Math.max(...storms.map((x) => x.track.length - 1)), hi = Math.max(80, ...storms.map((x) => x.peakV)) + 12;
   host.innerHTML = `<div class="plot" tabindex="0" role="slider" aria-label="Time in the race" aria-valuemin="0" aria-valuemax="${end}"><div class="cursor rule"></div><svg></svg><div class="cursor"><b></b></div></div>
-    <div class="ribs"><div class="rib"><span>Shear</span><i></i></div><div class="rib"><span>Air</span><i></i></div><div class="rib"><span>Ocean</span><i></i></div><div class="rib"><span>Land</span><i></i></div></div>`;
+    <div class="ribs"><div class="rib"><span>Shear</span><i></i></div><div class="rib"><span>Humidity</span><i></i></div><div class="rib"><span>Ocean</span><i></i></div><div class="rib"><span>Land</span><i></i></div></div><p class="scale"><span><i style="background:${shearColor(4)}"></i>helps</span><span><i style="background:${shearColor(36)}"></i>hurts</span></p>`;
   const plot = host.querySelector('.plot'), svg = host.querySelector('svg'), rule = host.querySelector('.rule'), cur = host.querySelector('.cursor:not(.rule)'), ribs = [...host.querySelectorAll('.rib i')];
-  const L = 44, R = 10, T = 30, B = 20; let W = 0, H = 0;
+  const L = 62, R = 10, T = 30, B = 20; let W = 0, H = 0;
   const X = (h) => L + ((W - L - R) * h) / end, Y = (v) => T + (H - T - B) * (1 - v / hi);
 
   function draw() {
@@ -27,7 +27,7 @@ export function raceChart(host, storms, o) {
       svg.append(s('line', { x1: L, x2: W - R, y1: Y(CAT_MIN[c]), y2: Y(CAT_MIN[c]), class: 'grid' }));
       const top = Math.min(hi, CAT_MIN[c + 1] || 999); if ((Y(CAT_MIN[c]) - Y(top)) < 11) continue;
       svg.append(s('rect', { x: L - 4, width: 3, y: Y(top) + 1, height: Y(CAT_MIN[c]) - Y(top) - 2, rx: 1.5, fill: CAT[c] }));
-      const t = s('text', { x: L - 9, y: (Y(CAT_MIN[c]) + Y(top)) / 2 + 4, class: 'ax', 'text-anchor': 'end' }); t.textContent = c > 1 ? `Cat ${CAT_SHORT[c]}` : 'TS'; svg.append(t);
+      const t = s('text', { x: L - 9, y: (Y(CAT_MIN[c]) + Y(top)) / 2 + 4, class: 'ax', 'text-anchor': 'end' }); t.textContent = c > 1 ? `Cat ${CAT_SHORT[c]}` : 'Storm'; svg.append(t);
     }
     const every = end > 260 ? 72 : end > 130 ? 48 : 24;
     for (let h = 0; h <= end; h += every) { const t = s('text', { x: X(h), y: H - 4, class: 'ax', 'text-anchor': h ? 'middle' : 'start' }); t.textContent = h ? `day ${h / 24}` : 'start'; if (X(h) < W - 16) svg.append(t); }
@@ -54,14 +54,14 @@ export function raceChart(host, storms, o) {
     const T0 = storms[sel].track, n = T0.length - 1, frac = (n / end) * 100;
     const stops = (f) => { const a = []; for (let h = 0; h <= n; h += Math.max(3, Math.round(n / 60))) a.push(`${f(T0[h])} ${((h / n) * 100).toFixed(1)}%`); return `linear-gradient(90deg,${a.join(',')})`; };
     const pad = (e, g) => { e.style.background = g; e.style.width = `calc((100% - ${L + R}px) * ${frac / 100})`; };
-    pad(ribs[0], stops((p) => shearColor(p.shear))); pad(ribs[1], stops((p) => airColor(p.rh))); pad(ribs[2], stops((p) => (p.lf > 0.5 ? '#25313c' : heatColor(p.mpi)))); pad(ribs[3], stops((p) => `color-mix(in srgb,#c9a46a ${Math.round(Math.min(1, p.lf) * 100)}%,#17303f)`));
+    pad(ribs[0], stops((p) => favor.shear(p.shear))); pad(ribs[1], stops((p) => favor.rh(p.rh))); pad(ribs[2], stops((p) => (p.lf > 0.5 ? '#25313c' : favor.mpi(p.mpi)))); pad(ribs[3], stops((p) => `color-mix(in srgb,#c9a46a ${Math.round(Math.min(1, p.lf) * 100)}%,#17303f)`));
     ribs[3].parentNode.hidden = !T0.some((p) => p.lf > 0.2);
     move(hr);
   }
   function move(h) {
     hr = Math.max(0, Math.min(end, Math.round(h))); const x = storms[sel], p = x.track[Math.min(hr, x.track.length - 1)], gone = hr > x.track.length - 1;
     cur.style.transform = rule.style.transform = `translateX(${X(hr)}px)`; host.style.setProperty('--cx', `${X(hr)}px`);
-    const b = cur.firstElementChild; b.textContent = gone ? `${x.name} is gone` : `${kt5(p.v)} kt · ${p.erc >= 0 ? 'replacing its eyewall' : `shear ${Math.round(p.shear)} · air ${Math.round(p.rh)}%`}`;
+    const b = cur.firstElementChild; b.textContent = gone ? `${x.name} is gone` : `${kt5(p.v)} kt · ${p.erc >= 0 ? 'replacing its eyewall' : `shear ${Math.round(p.shear)} · humidity ${Math.round(p.rh)}%`}`;
     b.style.transform = `translateX(${Math.max(L - X(hr), Math.min(W - R - X(hr) - b.offsetWidth, -b.offsetWidth / 2))}px)`;
     plot.setAttribute('aria-valuenow', hr); plot.setAttribute('aria-valuetext', `Day ${(hr / 24).toFixed(1)}, ${x.name} ${gone ? 'dissipated' : kt5(p.v) + ' knots'}`);
   }

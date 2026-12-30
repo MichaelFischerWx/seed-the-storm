@@ -32,7 +32,7 @@ export function platesFor(s) {
   const dying = smooth(0.3, 0.7, s.decay || 0) * (1 - smooth(48, 78, v));
   for (const [k, x] of [[LEVELS[i][0], 1 - t], [LEVELS[i + 1][0], t]]) {
     const y = x * (1 - et) * (1 - dying);
-    const f = y * felt, faint = k === 'l0' || k === 'l1' ? 0.8 * (1 - smooth(27, 44, v)) : 0;   // a depression in shear is a bare swirl with a few showers
+    const f = y * felt, faint = k === 'l0' || k === 'l1' ? 0.85 * (1 - smooth(30, 50, v)) : 0;   // a depression in shear is a bare swirl with a few showers
     add(k, y * (1 - felt)); add(k === 'l0' || k === 'l1' ? 's1' : 's2', f * (1 - faint)); add('dy', f * faint);
   }
   add('et', et * (1 - dying)); add('dy', dying);

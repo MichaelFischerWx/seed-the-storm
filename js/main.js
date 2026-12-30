@@ -15,8 +15,9 @@ const app = {
   stage: null, game: null,
   /* Swap screens: the CSS lays out the shell from data-screen alone. */
   screen(name) {
-    const st = this.stage; document.body.dataset.screen = name; document.body.classList.remove('charted'); this.hold(); st.scene = null; st.onTick = null; st.onTap = null; st.after = null; st.windows = []; st.sizeBoost = null; st.sunGoal = SUN; st.orbit = false; st.goal.clouds = 1; st.goal.night = 0;
-    for (const id of ['#panel', '#tools', '#bar']) { const e = $(id); if (id !== '#bar') e.replaceChildren(); e.scrollTop = 0; e.onclick = null; }
+    const st = this.stage; document.body.dataset.screen = name; document.body.classList.remove('charted'); this.hold(); st.scene = null; st.onTick = null; st.onTap = null; st.after = null; st.windows = []; st.sizeBoost = null; st.sunGoal = SUN; st.orbit = false; st.goal.clouds = name === 'loading' ? 0 : 1; st.goal.night = 0;   // the sky clears while the next one loads
+    if (name === 'home' || name === 'lab' || name === 'summary') st.view.sky = 0.5;
+    for (const id of ['#panel', '#tools', '#bar']) { const e = $(id); if (id !== '#bar') e.replaceChildren(); e.scrollTop = 0; e.onclick = null; e.classList.remove('deep', 'open'); }
     $('#live').textContent = ''; $('#frame').replaceChildren();
   },
   /* A tap that changes the screen must not also press whatever lands under the finger. */
@@ -37,7 +38,7 @@ const app = {
     $('.basins').onclick = (e) => { const b = e.target.closest('[data-b]'); if (b) { basin = b.dataset.b; store.set({ basin }); paint(); } }; paint();
     $('.daily').onclick = () => (done ? this.recap(S.daily) : this.play('daily')); $('.sgo').onclick = () => this.play(Game.season(this, basin)); $('.lab').onclick = () => new Lab(this).start(); $('.notes-b').onclick = () => openNotes(s); $('.how').onclick = about;
     s.tracks = []; s.setMarks([]); s.wind = false; s.interactive = false; s.setMode('sat'); s.goal.night = 1; s.drift = -1.1; s.goal.dim = 1;
-    s.storms = [[23, -58, 138, 0.2, 5, 7], [16, -36, 62, 0.62, 12], [16, -113, 100, 0.8, 9], [21, 134, 150, 0.45, 4], [15, 158, 75, 0.9, 14], [16, 87, 85, 0.3, 14], [32, -72, 55, 0.7, 26], [18, -148, 110, 0.55, 6]].map(([lat, lon, v, seed, shear, cast]) => ({ lat, lon, v, seed, shear, cast, dir: 0.2, life: 1, clock: seed * 40 }));
+    s.storms = [[23, -58, 138, 0.2, 5, 6], [16, -36, 62, 0.62, 12], [16, -113, 100, 0.8, 9], [21, 134, 150, 0.45, 4], [15, 158, 75, 0.9, 14], [16, 87, 85, 0.3, 14], [32, -72, 55, 0.7, 26], [18, -148, 110, 0.55, 6]].map(([lat, lon, v, seed, shear, cast]) => ({ lat, lon, v, seed, shear, cast, dir: 0.2, life: 1, clock: seed * 40 }));
     this.settle(); const small = innerWidth < 900; s.fly({ globe: small ? 1.9 : 1.02, lon: s._drawn ? s.cam.lon : -62, lat: small ? 21 : 17, dx: small ? 0 : 0.03, dy: small ? 0.22 : 0 }, 1800);
     // Then glide down beside the first of them as the sun gets low. Slow devices keep the globe.
     const hero = s.storms[0]; clearTimeout(this.dive); s.globe.lean(true);
@@ -79,11 +80,12 @@ const rankTitle = (d) => rankFor(d.score, d.rows.length);
 
 function about() {
   modal(`<h2>How it works</h2>
-    <p><b>The weather is real.</b> Winds, wind shear and humidity come from the ERA5 reanalysis, day by day, for a random date between 1991 and 2020, over that month’s ocean potential. The real storms of the day have been taken out. The storms you see are invented, and so are their names.</p>
+    <ol class="steps"><li><b>Look.</b> Four young storms are on the map. Check the wind shear, humidity and ocean limit around each one.</li><li><b>Pick</b> the one you think will grow strongest, and call how strong it will get.</li><li><b>Watch</b> fifteen days play out, then find out why the winner won.</li></ol>
+    <p><b>Scoring.</b> 100 points for picking the strongest storm, or part of that for coming close. 50 for its exact peak category, 25 if you are one off. You can double one round per game. Each unused recon flight is worth 15.</p>
+    <p><b>The weather is real.</b> Winds, wind shear and humidity come from the ERA5 reanalysis, day by day, for a random date between 1991 and 2020, over that month’s ocean limit (its potential intensity). The real storms of the day have been taken out. The storms you see are invented, and so are their names.</p>
     <p><b>The storms follow physics.</b> Each one drifts with the real steering winds. Its strength comes from FAST, a model by Kerry Emanuel that follows two things: the wind, and how moist the storm’s core is. Warm water powers the wind. Shear lets outside air into the core, and dry air does the most harm. Strong or slow storms also stir up cold water and weaken themselves. The strongest go through eyewall replacements, and storms that come close steer each other.</p>
     <p><b>We checked it.</b> Grown from the birthplaces of 826 real storms it had not been tuned on, the model’s peak winds matched the real ones with a correlation of 0.70. That is good enough to learn from, and not good enough for real decisions.</p>
     <p><b>The clouds are real, the storms are not.</b> The cloud patterns come from NOAA’s GOES satellites: 55 scenes of real storms, from loose depressions to Category 5. Your device blends, turns and spins them live to match each invented storm’s strength, shear and surroundings, so what you see is a likeness and not a record. Rotation is slowed down so you can follow it, and in views from the side the clouds stand 1.5 times taller than life. The lightning is only for show. The Storm Lab’s inside view is a drawing of what is known about hurricanes, not part of the simulation.</p>
-    <h3>Scoring</h3><p>100 points for picking the strongest storm, or part of that for coming close. 50 for its exact peak category, 25 if you are one off. You can double one round per game. Each unused recon flight is worth 15.</p>
     <h3>Credits</h3><p>Contains modified Copernicus Climate Change Service information (ERA5). Real storm statistics from IBTrACS. Cloud imagery from NOAA GOES-16, 17 and 18. Land and night imagery from NASA Blue Marble and Black Marble. Coastlines and relief from Natural Earth. Upper-ocean climatology from the NOAA UFS replay. Intensity model after Emanuel (2017), with decay over land after Kaplan and DeMaria (1995).</p>`);
 }
 

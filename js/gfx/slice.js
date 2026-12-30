@@ -104,7 +104,8 @@ void main(){
     // the sea, stretched far more than the air: about 150 m from top to bottom
     float w = clamp((ground - p.y)/uD.w, 0., 1.), stir = uB.w*exp(-pow((px + 12.)/80., 2.));
     float edge = mix(.56, .02, smoothstep(0., .8, stir)) + (texture(uNoise, vec2(px/380. - t*.0022, .5)).r - .5)*(.22 + .5*stir) + sin(px*.09 + t*.5)*.012;
-    vec3 cold = mix(vec3(.030, .135, .235), vec3(.008, .035, .075), w), hot = mix(vec3(.05, .29, .40), mix(vec3(1., .56, .20), vec3(.62, .17, .15), smoothstep(.03, .55, w)), uD.y*.72*smoothstep(-.02, .10, w + .02));
+    vec3 cold = mix(vec3(.030, .135, .235), vec3(.008, .035, .075), w), hot = mix(mix(vec3(.045, .30, .42), vec3(.02, .13, .24), smoothstep(.1, .9, w)), vec3(.98, .50, .24), uD.y*.62*exp(-w*7.5));   // blue water, glowing where its heat meets the air
+   
     float shaft = texture(uNoise, vec2((px + w*26.)/120. + t*.004, .15 + t*.003)).r; c = mix(cold, hot, smoothstep(edge + .26, edge - .34, w)*.90)*(.72 + .5*shaft*exp(-w*2.)); c += vec3(.55, .62, .64)*exp(-w*46.)*.55 + vec3(.10, .16, .18)*exp(-w*6.)*shaft;
     vec3 soil = mix(vec3(.225, .18, .135), vec3(.07, .06, .055), sqrt(w))*(.75 + .5*texture(uNoise, vec2(px/150., w*.4)).g); soil = mix(soil, vec3(.17, .27, .11), smoothstep(.10, .04, w)); c = mix(c, soil, inland);
   }

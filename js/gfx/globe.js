@@ -4,7 +4,7 @@
  * of small "floater" windows, each just a different camera into the same sky.
  * All rectangles are in CSS pixels, origin top-left.
  */
-import { VERT, NOISE, PACK, CLOUD, SHADE, LIGHT, MAX_STORMS } from './shaders.js';
+import { VERT, NOISE, PACK, CLOUD, SHADE, LENS, LIGHT, MAX_STORMS } from './shaders.js';
 import { stormLook, platesFor } from './look.js';
 import { PLATES } from './plates.js';
 
@@ -114,14 +114,14 @@ export class Globe {
     this.tPlates = this._tex(gl.TEXTURE_2D_ARRAY, gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR, gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE);
     gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 10, gl.RG8, PLATE, PLATE, PLATES.length);
     this.tSky = one(px(0, 0, 0)); this.tDetail = one(px(128, 0, 0)); this._want = new Set(); this.have = new Set();
-    this.pCloudT = this.pShadeT = this._leaning = null; this.envDays = 0; this.fbo = this.fboL = this.tLit = null; this.fw = this.fh = 0;
+    this.pCloudT = this.pShadeT = this._leaning = null; this.envDays = 0; this.fbo = this.fboL = this.tLit = this.tPic = this.fboP = null; this.fw = this.fh = 0;
   }
 
   /* The leaning camera has its own build of both passes, so the map never pays for it. */
   lean(start) {                              // start: compile in the background, ready for when it is wanted
     if (this.pShadeT || this.lost) return;
-    const raw = this._leaning || (this._leaning = [CLOUD, SHADE, LIGHT].map((s) => this._program(s.includes('#define TILT') ? s : s.replace('#version 300 es', '#version 300 es\n#define TILT'))));
-    if (!start) { [this.pCloudT, this.pShadeT, this.pLight] = raw.map((p) => this._finish(p)); this._leaning = null; }
+    const raw = this._leaning || (this._leaning = [CLOUD, SHADE, LIGHT, LENS].map((s) => this._program(s.includes('#define TILT') ? s : s.replace('#version 300 es', '#version 300 es\n#define TILT'))));
+    if (!start) { [this.pCloudT, this.pShadeT, this.pLight, this.pLens] = raw.map((p) => this._finish(p)); this._leaning = null; }
   }
   /* Has the driver finished building it? Asking too early would freeze the page. */
   leanReady() {
@@ -147,6 +147,14 @@ export class Globe {
     if (this.tLit) return; const gl = this.gl;
     this.tLit = this._tex(gl.TEXTURE_2D, gl.LINEAR, gl.LINEAR, gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE); gl.texStorage2D(gl.TEXTURE_2D, 1, this.half ? gl.RGBA16F : gl.RGBA8, this.fw, this.fh);
     this.fboL = this.fboL || gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboL); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.tLit, 0);
+  }
+
+  /* The finished side view, held back for the lens pass. Exactly the size of the picture, with small copies for the glow. */
+  _fboP(w, h) {
+    const gl = this.gl; if (this.tPic && this.pw === w && this.ph === h) return gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboP);
+    if (this.tPic) gl.deleteTexture(this.tPic); this.pw = w; this.ph = h;
+    this.tPic = this._tex(gl.TEXTURE_2D, gl.LINEAR_MIPMAP_NEAREST, gl.LINEAR, gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE); gl.texStorage2D(gl.TEXTURE_2D, Math.min(8, 1 + Math.floor(Math.log2(Math.max(w, h)))), gl.RGBA8, w, h);
+    this.fboP = this.fboP || gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboP); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.tPic, 0);
   }
 
   async _img(f, ...crop) {
@@ -251,7 +259,7 @@ export class Globe {
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo); gl.viewport(0, 0, cw, ch);
     gl.uniform4f(u.uView, vx * q, (vy + foot) * q, R * q, d * q); if (T) gl.uniform4f(u.uTilt, Math.cos(tilt), Math.sin(tilt), near, tall); gl.uniformMatrix3fv(u.uRot, false, M); gl.uniform2f(u.uOrg, 0, 0);
     bind(0, gl.TEXTURE_2D, this.tNoise, u.uNoise); bind(1, gl.TEXTURE_3D, this.tEnv, u.uEnv); bind(2, gl.TEXTURE_2D, this.tCoast, u.uCoast); bind(7, gl.TEXTURE_3D, this.tAir, u.uAir); bind(3, gl.TEXTURE_2D, this.tSky, u.uSky); bind(4, gl.TEXTURE_2D_ARRAY, this.tPlates, u.uPlates); bind(5, gl.TEXTURE_2D, this.tDetail, u.uDetail);
-    gl.uniform4f(u.uEnvT, day, this.envDays ? 1 : 0, 0, 0); gl.uniform1f(u.uTime, time); gl.uniform1f(u.uClouds, (o.clouds == null ? 1 : o.clouds) * (1 - 0.92 * (o.layer ? o.layerMix || 0 : 0)));
+    gl.uniform4f(u.uEnvT, day, this.envDays ? 1 : 0, o.sky || 0, 0); gl.uniform1f(u.uTime, time); gl.uniform1f(u.uClouds, (o.clouds == null ? 1 : o.clouds) * (1 - 0.92 * (o.layer ? o.layerMix || 0 : 0)));
     const ss = (o.storms || []).filter((s) => { const P = basis(s.lon, s.lat); s._b = P; return (s.life == null || s.life > 0.004) && dot(P.o, B.o) > -0.2; }).slice(0, MAX_STORMS);
     gl.uniform1i(u.uCount, ss.length);
     if (ss.length) {
@@ -277,10 +285,10 @@ export class Globe {
 
     // --- draw it
     ({ p, u } = T ? this.pShadeT : this.pShade); gl.useProgram(p);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(X, Y, W, Hh);
-    gl.enable(gl.SCISSOR_TEST); gl.scissor(X, Y, W, Hh);
+    const lens = T && !o.round && !this.plain && Math.max(W, Hh) >= 128;                       // the big side view goes through a lens first
+    if (lens) { this._fboP(W, Hh); gl.viewport(0, 0, W, Hh); } else { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(X, Y, W, Hh); gl.enable(gl.SCISSOR_TEST); gl.scissor(X, Y, W, Hh); }
     if (o.round) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); }
-    gl.uniform4f(u.uView, vx, vy, R, d); if (T) gl.uniform4f(u.uTilt, Math.cos(tilt), Math.sin(tilt), near, tall); gl.uniformMatrix3fv(u.uRot, false, M); gl.uniform2f(u.uOrg, X, Y);
+    gl.uniform4f(u.uView, vx, vy, R, d); if (T) gl.uniform4f(u.uTilt, Math.cos(tilt), Math.sin(tilt), near, tall); gl.uniformMatrix3fv(u.uRot, false, M); gl.uniform2f(u.uOrg, lens ? 0 : X, lens ? 0 : Y);
     bind(0, gl.TEXTURE_2D, this.tNoise, u.uNoise); bind(1, gl.TEXTURE_3D, this.tEnv, u.uEnv); bind(2, gl.TEXTURE_2D, this.tCoast, u.uCoast); bind(7, gl.TEXTURE_3D, this.tAir, u.uAir);
     bind(3, gl.TEXTURE_2D, T ? this.tLit : this.tCloud, u.uCloud); bind(4, gl.TEXTURE_2D, this.tDay, u.uDay); bind(5, gl.TEXTURE_2D, this.tNight, u.uNight); bind(6, gl.TEXTURE_2D, this.tMpi, u.uMpi); bind(8, gl.TEXTURE_2D, this.tGround, u.uGround);
     gl.uniform4f(u.uEnvT, day, this.envDays ? 1 : 0, 0, 0);
@@ -292,6 +300,11 @@ export class Globe {
     gl.uniform2f(u.uSize, W, Hh);
     gl.uniform3f(u.uSun, ...sun);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (lens) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(X, Y, W, Hh); gl.enable(gl.SCISSOR_TEST); gl.scissor(X, Y, W, Hh);
+      ({ p, u } = this.pLens); gl.useProgram(p); bind(0, gl.TEXTURE_2D, this.tPic, u.uPic); gl.generateMipmap(gl.TEXTURE_2D);
+      gl.uniform4f(u.uLens, X, Y, 0.30 * Math.min(1, tilt * 2), 0); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
     gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);
   }
 
