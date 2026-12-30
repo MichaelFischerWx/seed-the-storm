@@ -109,7 +109,7 @@ input[type=range]::-moz-range-thumb { width: 21px; height: 21px; border-radius: 
 .lane { position: relative; border-radius: 14px; box-shadow: inset 0 0 0 1px #ffffff2e; transition: box-shadow .3s; } .lane .win { position: absolute; inset: 0; border-radius: 14px; }
 .lane.mine { box-shadow: inset 0 0 0 3px var(--c); }
 .lane .cap { position: absolute; inset: 0 0 0 42%; padding: 14px 16px 16px 40px; display: flex; flex-direction: column; justify-content: center; gap: 3px; background: linear-gradient(90deg, #050f1900, #050f19d9 38%); border-radius: 0 14px 14px 0; }
-.lane em { font-style: normal; font-size: 13px; font-weight: 600; padding: 1px 8px; border-radius: 9px; background: var(--c); text-shadow: 0 0 3px #0a1824; white-space: nowrap; }
+.lane .who { flex-wrap: wrap; gap: 3px 8px; } .lane em { font-style: normal; font-size: 13px; font-weight: 600; padding: 1px 8px; border-radius: 9px; background: var(--c); text-shadow: 0 0 3px #0a1824; white-space: nowrap; }
 .kt { display: flex; align-items: baseline; gap: 5px; line-height: 1; } .kt b { font-size: 42px; font-weight: 740; font-stretch: 105%; font-variant-numeric: tabular-nums; letter-spacing: -.02em; } .kt small { font-size: 16px; color: var(--mute); }
 .ct { font-size: 14px; color: #d5e2ec; } .kt .top { font-size: 13.5px; font-weight: 600; margin-left: auto; color: #c7d5e0; align-self: center; white-space: nowrap; line-height: 22px; padding: 0 8px; border-radius: 11px; font-variant-numeric: tabular-nums; } .lead .top { background: var(--cloud); color: #0a1824; text-shadow: none; } .kt .top::before { content: ''; display: inline-block; width: 3px; height: 11px; border-radius: 2px; background: #fff; margin-right: 5px; vertical-align: -1px; } .lead .top::before { background: #0a1824; } .lane em::before { content: ''; display: inline-block; border: 4.5px solid transparent; border-top: 6px solid currentColor; border-bottom: 0; margin-right: 5px; vertical-align: 1.5px; }
 .lane.gone .kt, .lane.gone .gauge { opacity: .55; }
@@ -243,6 +243,7 @@ dialog .x { position: sticky; top: -6px; justify-self: end; margin: -8px -8px -5
   [data-screen=home] .btn { min-height: 46px; padding: 4px 14px; } [data-screen=home] .btn.primary { min-height: 52px; } .basins { grid-template-columns: repeat(5, auto); gap: 4px; padding: 0 8px 9px; } .basins button, .basins button:nth-child(n + 4) { grid-column: auto; min-height: 36px; padding: 0 6px; font-size: 12.5px; }
 }
 @media (max-width: 760px) and (orientation: landscape) and (max-height: 500px) { [data-screen=home] #shell { grid-template-columns: minmax(0, 1fr) 59%; } .basins { gap: 3px; padding: 0 6px 8px; } .basins button, .basins button:nth-child(n + 4) { padding: 0 4px; font-size: 11.5px; } }
+@media (min-width: 900px) { .lane .cap { left: 38%; padding: 12px 14px 14px 36px; } }
 @media (min-width: 900px) and (max-height: 760px) { [data-screen=brief] #panel { gap: 10px; padding: 16px; } .storm { min-height: 44px; } h2 { font-size: 23px; } .hero { height: 144px; } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; } .ping .badge::after { animation: none !important; } }
 /* ---- small finishing touches ---- */

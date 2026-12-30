@@ -9,14 +9,15 @@ Play it at <https://michaelfischerwx.github.io/seed-the-storm/>.
 
 ## How a round works
 
-1. **Read the weather.** Satellite, infrared, wind shear, humidity and ocean potential
+1. **Read the weather.** Satellite, infrared, wind shear, humidity and ocean limit
    layers, steering winds, and a slider that runs the weather forward up to seven days. Three
-   recon flights per game show one storm's next five days.
+   recon flights per game show one storm's next five days. A storm that recon has flown moves along
+   its path as you look ahead, so you can see what it will meet.
 2. **Make the call.** Pick a storm and its peak category. Double one round per game.
 3. **Watch the race.** Up to 15 days, with a live close-up of each storm.
 4. **Debrief.** Wind speed for all four on one chart, with the shear, humidity,
-   ocean and land the selected storm was crossing drawn underneath. Drag it and the globe
-   follows. Then a plain explanation built from the storm's own numbers, a **What if?** that
+   ocean and land the selected storm was crossing drawn underneath, in one color scale from
+   helps to hurts. Drag it and the globe follows. Then a plain explanation built from the storm's own numbers, a **What if?** that
    regrows the storm with calm winds, moist air or no cold wake, a comparison with the
    real storms of that month, and the chance to plant your own storm in the same weather.
 
@@ -99,6 +100,7 @@ Each frame, a shader rebuilds every storm from up to four of those scenes, chose
 The sky between the storms is four storm-free Pacific days joined into one picture that is
 true to latitude. Each join follows the path where the two days differ least, so no seam shows. For each place the shader tries four longitudes of it, keeps the ones whose
 cloudiness fits that day's humidity and vorticity, and lets the real steering wind carry them.
+Each round's date also shifts the picture in longitude, so no two rounds start under the same sky.
 
 The visible view lights that cloud by height and brightness. The infrared view is a real
 brightness temperature. Rotation is slowed down so it can be seen, which the game says, and storms are
@@ -112,7 +114,9 @@ cirrus is a veil you can see through, and edges are soft. Cloud heights come fro
 temperatures and are **stretched 1.5 times**, because at true scale a hurricane is as thin as a coin.
 The sun stands low in the west: clouds cast real shadows across each other, hollows such as the eye
 see less of the sky, the water mirrors the sun by the Fresnel law, and the horizon turns orange
-where the sun is setting. At dusk tall clouds
+where the sun is setting. A last pass, `LENS`, treats the picture as a camera would: it smooths the hard
+outlines of tall cloud, lets the brightest parts glow a little, and softens the far, hazy edge. Devices
+that cannot keep up skip it. At dusk tall clouds
 now and then flicker with lightning; that part is decoration, and it is off for people who prefer
 reduced motion.
 

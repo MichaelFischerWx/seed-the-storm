@@ -137,7 +137,8 @@ float comb(vec2 q, float pxq, float seed, float bend){
   float r = max(length(q), .06), s = (atan(q.y, q.x) + 1.15*log(r))/6.2832 + seed*7., l = log(r);
   s += bend*.10; vec2 a = vec2(s*3., l*.42 + seed*3.), b = vec2(s*9. + .3, l*1.1);
   float k = pxq*512./(6.2832*r)*1.5;
-  return (textureLod(uNoise, a, clamp(log2(3.*k), 0., 9.)).g - .5)*1.1 + (textureLod(uNoise, b, clamp(log2(9.*k), 0., 9.)).r - .5)*.75;
+  float broad = textureLod(uNoise, a, clamp(log2(3.*k), 0., 9.)).g - .5; b.x += broad*.8;      // the broad strands push the fine ones about, so they never run evenly like grooves
+  return broad*1.1 + (textureLod(uNoise, b, clamp(log2(9.*k), 0., 9.)).r - .5)*.60;
 }
 /* ---- one tropical cyclone, in storm-centred degrees ---------------------- */
 vec4 cyclone(vec2 p0, int i, out float det){
@@ -148,11 +149,12 @@ vec4 cyclone(vec2 p0, int i, out float det){
   // copies half a cycle apart fade in and out so nothing ever winds up.
   float w = 1./(1. + pow(r/.85, 1.5)) + .035, x = max(0., r/re - 1.), near = exp(-x*x*.25);
   const float T = 1.7;
+  float near2 = 1. - smoothstep(.013, .030, pxs);                              // streaks are for close-ups only: on the map they would show as even grooves
   vec4 n1 = nz(p + h2(K.w*31.)*7., .13); float bend = textureLod(uNoise, p*.06 + K.w, 5.).b - .5; vec2 f = vec2(0.); float ww = 0., held = 0., all = 0., silk = 0.; det = 0.;
   for (int k = 0; k < 2; k++){
     float ph = fract(K.x/T + float(k)*.5), wt = smoothstep(.2, .8, 1. - abs(2.*ph - 1.)); if (wt < .004) continue;
     vec2 q = rot(-w*(ph - .5)*T) * p * (1. - .05*(ph - .5)*smoothstep(1., 4., r));
-    det += wt*fine(q*size + K.w*3., px); if (r < 4.5) silk += wt*comb(q, pxs, K.w, bend);
+    det += wt*fine(q*size + K.w*3., px); if (r < 4.5 && near2 > .01) silk += near2*wt*comb(q, pxs, K.w, bend);
     for (int j = 0; j < 4; j++){
       float pw = uPw[i][j]; if (pw < .004) continue;
       float s = uPs[i][j], e = uPe[i][j], eye = e > 0. ? 1. + (clamp(e/(re*s), .5, 2.) - 1.)*near : 1.;
@@ -164,7 +166,7 @@ vec4 cyclone(vec2 p0, int i, out float det){
   }
   f /= max(ww, 1e-9);
   vec4 n2 = nz(rot(-K.x*.2*w)*p + h2(K.w*17.)*5., .52);
-  det = mix(det, silk*(.30 + .85*smoothstep(.36, .66, n1.r))*mix(.55, 1., A.x)*(1. - smoothstep(3.2, 4.5, r)), smoothstep(.42, .66, f.r)*.9);
+  det = mix(det, silk*(.30 + .85*smoothstep(.36, .66, n1.r))*smoothstep(.20, .62, A.x)*(1. - .85*D.x)*(1. - smoothstep(3.2, 4.5, r)), smoothstep(.42, .66, f.r)*.9);
   // Clear or fill the eye to match the strength of the storm.
   float hole = 1. - smoothstep(re*.35, re*1.05, r + (n2.r - .5)*re*.9);
   f.r = mix(f.r, min(f.r, .14 + .14*n2.g), hole*A.y*.55); f.g = mix(f.g, min(f.g, .34 + .40*n2.g), hole*A.y*.5);
