@@ -30,7 +30,7 @@ export function raceChart(host, storms, o) {
       const t = s('text', { x: L - 9, y: (Y(CAT_MIN[c]) + Y(top)) / 2 + 4, class: 'ax', 'text-anchor': 'end' }); t.textContent = c > 1 ? `Cat ${CAT_SHORT[c]}` : 'Storm'; svg.append(t);
     }
     const every = end > 260 ? 72 : end > 130 ? 48 : 24;
-    for (let h = 0; h <= end; h += every) { const t = s('text', { x: X(h), y: H - 4, class: 'ax', 'text-anchor': h ? 'middle' : 'start' }); t.textContent = h ? `day ${h / 24}` : 'start'; if (X(h) < W - 16) svg.append(t); }
+    for (let h = 0; h <= end; h += every) { const t = s('text', { x: X(h), y: H - 4, class: 'ax', 'text-anchor': h ? 'middle' : 'start' }); t.textContent = `day ${h / 24 + 1}`; if (X(h) < W - 16) svg.append(t); }
     // The selected storm's eyewall replacements: a shaded span with two rings.
     const Z = storms[sel].track; for (let h = 0; h < Z.length; h++) if (Z[h].erc >= 0) {
       const a = h; while (h < Z.length && Z[h].erc >= 0) h++; const x = X(a), w = X(h - 1) - x; if (w < 3) continue;

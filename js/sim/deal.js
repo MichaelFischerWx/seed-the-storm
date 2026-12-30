@@ -146,7 +146,7 @@ function tryDeal(r, env, basin, n, used) {
     // Real storms are picky about where they form: at their birthplaces, dry air
     // and shear do about a third of the damage they do at a random warm spot.
     // Favor such places, but let some doomed ones through.
-    const res = integrate(env, c); if (res.track.length < 40) continue;
+    const res = integrate(env, c); if (res.track.length < 40 || res.track[0].shear > 40) continue;   // nothing is born in shear like that
     const q = GENESIS_VENT / ventilation(res.track[0]); if (r() > q * q) continue;
     pool.push(res);
   }

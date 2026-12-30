@@ -135,7 +135,7 @@ export class Slice {
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, G.tNoise); gl.uniform1i(u.uNoise, 0);
     gl.uniform4f(u.uMap, m.cx * d, H - m.sea * d, m.kx / d, m.kz / d); gl.uniform1f(u.uTime, this.t);
     gl.uniform4f(u.uA, g.i, g.lop, g.eye, g.act); gl.uniform4f(u.uB, g.rm, g.top, g.tilt, g.cool); gl.uniform4f(u.uC, g.left, g.right, g.moist, g.dry);
-    gl.uniform4f(u.uD, lerp(m.half * 1.6, -m.half * 1.6, g.land), g.heat, f, m.deep * m.kz);
+    gl.uniform4f(u.uD, lerp(m.half * 1.6, -m.half * 1.6, g.land) + Math.max(0, (S.w - m.cx) / m.kx - m.half * 1.6 + 60) * Math.max(0, 1 - g.land * 6), g.heat, f, m.deep * m.kz);
     gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.BLEND);
   }
 

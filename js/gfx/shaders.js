@@ -150,10 +150,11 @@ vec4 cyclone(vec2 p0, int i, out float det){
   float w = (1./(1. + pow(r/.85, 1.5)) + .035)*mix(.30, 1., smoothstep(.20, .46, A.x)), x = max(0., r/re - 1.), near = exp(-x*x*.25);
   const float T = 1.7;
   float near2 = 1. - smoothstep(.013, .030, pxs);                              // streaks are for close-ups only: on the map they would show as even grooves
-  vec4 n1 = nz(p + h2(K.w*31.)*7., .13); float bend = textureLod(uNoise, p*.06 + K.w, 5.).b - .5; vec2 f = vec2(0.); float ww = 0., held = 0., all = 0., silk = 0., puff = 0.; det = 0.;
+  vec4 n1 = nz(p + h2(K.w*31.)*7., .13); float bend = textureLod(uNoise, p*.06 + K.w, 5.).b - .5; vec2 f = vec2(0.); float ww = 0., held = 0., all = 0., silk = 0., puff = 0.; vec4 n2 = vec4(0.); det = 0.;
   for (int k = 0; k < 2; k++){
     float ph = fract(K.x/T + float(k)*.5), wt = smoothstep(.2, .8, 1. - abs(2.*ph - 1.)); if (wt < .004) continue;
     vec2 q = rot(-w*(ph - .5)*T) * p * (1. - .05*(ph - .5)*smoothstep(1., 4., r));
+    vec4 z2 = nz(q + h2(K.w*17.)*5., .52); n2 += wt*z2;                                      // turns with the clouds, and like them never winds up into tight arms
     det += wt*fine(q*size + K.w*3., px); if (r < 4.5 && near2 > .01) silk += near2*wt*comb(q, pxs, K.w, bend);
 #ifdef TILT
     if (near2 > .01) puff += near2*wt*(nz(q*size + K.w*5., .85).g*.62 + nz(q*size + .37, 2.1).g*.38 - .5);   // seen from the side, tall cloud is a field of domes
@@ -162,13 +163,12 @@ vec4 cyclone(vec2 p0, int i, out float det){
       float pw = uPw[i][j]; if (pw < .004) continue;
       float s = uPs[i][j], e = uPe[i][j], eye = e > 0. ? 1. + (clamp(e/(re*s), .5, 2.) - 1.)*near : 1.;
       vec2 at = rot(-uPa[i][j]) * q * s * eye; float far = length(at); far = max(abs(at.x), abs(at.y))*pow(max(far, 1e-3)/8., .6)/max(far, 1e-3);
-      float within = 1. - smoothstep(.84, .985, far); all += pw*wt; held += pw*wt*within; if (within < .004) continue;   // the picture ends here
+      float within = (1. - smoothstep(.88, .985, far))*(1. - smoothstep(.72, .96, far + (n1.r - .5)*.42 + (z2.g - .5)*.30)); all += pw*wt; held += pw*wt*within; if (within < .004) continue;   // the picture ends here, along a ragged line
       vec2 v = plate(at, uPi[i][j], pxs*s*eye);
       pw *= within*wt*(.30 + v.r); pw *= pw*pw; f += v*pw; ww += pw;                    // cloud by cloud the colder top wins; a plain average looks like fog
     }
   }
   f /= max(ww, 1e-9);
-  vec4 n2 = nz(rot(-K.x*.2*w)*p + h2(K.w*17.)*5., .52);
   det = mix(det, silk*(.30 + .85*smoothstep(.36, .66, n1.r))*smoothstep(.20, .62, A.x)*(1. - .85*D.x)*(1. - smoothstep(3.2, 4.5, r)), smoothstep(.42, .66, f.r)*.9);
 #ifdef TILT
   f.r += puff*mix(.030, .125, smoothstep(.40, .62, n1.r*.55 + n2.g*.45))*smoothstep(.26, .50, f.r)*mix(.25, 1., smoothstep(.8, 2.6, r))*(1. - .6*D.x);   // boiling in places, smooth ice cloud in others

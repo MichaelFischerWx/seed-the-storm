@@ -62,7 +62,7 @@ export class Stage {
 
   // ---- camera --------------------------------------------------------------
   /* aim: { lon, lat, half } half = degrees from centre to the nearer frame edge,
-   *   or { points: [{lat,lon}], pad, min, max }, or { globe: k } for the whole disc.
+   *   or { points: [{lat,lon}], pad, min, max, floor }, or { globe: k } for the whole disc.
    *   tilt / head (radians) lean the camera toward the horizon and turn it, turn keeps
    *   it circling (radians a second), fy moves the target up or down the frame. */
   _solve(aim) { return { tilt: aim.tilt || 0, head: aim.head || 0, persp: aim.tilt ? 1 : 0, ...this._aimAt(aim) }; }
@@ -77,7 +77,8 @@ export class Stage {
       const pad = aim.pad == null ? 40 : aim.pad;
       let R = Math.min((f.w / 2 - pad) / mx, (f.h / 2 - pad) / my);
       const deg = R * RAD; R = Math.max(aim.min || 3, Math.min(aim.max || 30, deg)) / RAD;
-      return { lon, lat: Math.max(2, Math.min(50, lat)), R, x, y };
+      let up = lat; if (aim.floor != null) { const z = R * RAD, low = lat - f.h / 2 / z, slack = Math.max(0, (f.h / 2 - pad) / z - (b - a) / 2); if (low < aim.floor) up = lat + Math.min(aim.floor - low, slack); }   // a tall frame looks north, not at empty sea in the other hemisphere
+      return { lon, lat: Math.max(2, Math.min(50, up)), R, x, y };
     }
     return { lon: aim.lon, lat: aim.lat, R: Math.min(f.w, f.h * 1.35) / 2 / Math.sin(aim.half * RAD), x, y: y + (aim.fy || 0) * f.h };
   }

@@ -93,21 +93,22 @@ export class Game {
     const { stage } = this, t = $('#tools');
     t.innerHTML = `<div class="seg" role="radiogroup" aria-label="Map layer">${LAYERS.map(([k, n, sm]) => `<button role="radio" data-l="${k}" aria-label="${n}">${sm ? `<span class="lg">${n}</span><span class="sm">${sm}</span>` : n}</button>`).join('')}</div>
       <button class="tog" id="wind" aria-pressed="false">${icon('wind')}<span>Winds</span></button>
-      <div class="legend" hidden></div>
-      ${outlook ? `<label class="out"><span>Look ahead</span><input type="range" min="0" max="7" step="1" value="0" aria-label="Look ahead: days from today"><output>Today</output></label>` : ''}`;
-    // The legend takes room from the map on phones, so re-aim when it comes and goes.
+      <div class="over"><div class="legend" hidden></div>
+      ${outlook ? `<label class="out"><span>Look ahead</span><input type="range" min="0" max="7" step="1" value="0" aria-label="Look ahead: days from today"><output>Today</output></label>` : ''}</div>`;
+    // The legend floats over the foot of the map, so the map and the buttons hold still while layers are compared.
     const paint = () => {
       const m = stage.mode || 'sat', o = $('.out', t); if (o) { o.hidden = m !== 'shear' && m !== 'air' && !stage.wind; if (o.hidden && this.dayTo) { $('input', o).value = 0; $('input', o).oninput(); } } $$('[data-l]', t).forEach((b) => b.setAttribute('aria-checked', b.dataset.l === m));
       $('#wind').setAttribute('aria-pressed', stage.wind);
-      const L = $('.legend', t); L.hidden = m === 'sat'; queueMicrotask(() => this.fit());
+      const L = $('.legend', t); L.hidden = m === 'sat';
       L.innerHTML = m === 'shear' ? `<b>Wind shear</b><i style="background:${gradient(shearColor, 0, 46)}"></i><span><em>0 kt, helps<span class="lg"> storms</span></em><em>45+, kills<span class="lg"> them</span></em></span>`
         : m === 'air' ? `<b>Humidity, 4 km up</b><i style="background:${gradient(airColor, 20, 88)}"></i><span><em>20%, <span class="lg">too </span>dry</em><em>90%, ideal</em></span>`
-        : m === 'ocean' ? `<b>Ocean limit: the strongest storm possible</b><i style="background:${gradient(heatColor, 40, 176)}"></i><span><em>40 kt</em><em><span class="lg">Cat 3</span><span class="sm">ocean limit</span></em><em>175 kt</em></span>`
+        : m === 'ocean' ? `<b>Ocean limit: winds this water can usually feed</b><i style="background:${gradient(heatColor, 40, 176)}"></i><span><em>40 kt</em><em><span class="lg">Cat 3</span><span class="sm">ocean limit</span></em><em>175 kt</em></span>`
           : m === 'ir' ? `<b>Cloud-top temperature</b><i style="background:linear-gradient(90deg,#1c1c1c,#ccc 48%,#1a80db 50%,#0d2b8c 58%,#0f9e47 65%,#f5e629 74%,#ed2914 83%,#33050a 90%,#eee)"></i><span><em>warm sea</em><em>−80 °C, <span class="lg">tallest</span><span class="sm">tall</span> storms</em></span>` : '';
     };
     t.onclick = (e) => { const b = e.target.closest('[data-l]'); if (b) { stage.setMode(b.dataset.l); this.looked = true; paint(); if (document.body.dataset.screen === 'brief') cue(); } if (e.target.closest('#wind')) { stage.wind = !stage.wind; paint(); } };
     const o = $('.out input', t);
-    if (o) o.oninput = () => { this.dayTo = +o.value; const d = new Date(+this.R.date + o.value * 864e5); $('.out output', t).textContent = +o.value ? `+${plural(+o.value, 'day')}` : 'Today'; this.stamp(d);
+    if (o) o.oninput = () => { this.dayTo = +o.value; const d = new Date(+this.R.date + o.value * 864e5); $('.out output', t).textContent = +o.value ? `${d.getUTCDate()} ${MON[d.getUTCMonth() + 1]}` : 'Today'; if (document.body.dataset.screen !== 'brief') this.stamp(d);   // the table of storms stays on today, and so does its date
+     
       if (document.body.dataset.screen === 'brief' && !this.ahead && +o.value) { this.ahead = true; cue('The weather in the days ahead', this.flown.set.size ? 'Only storms with a recon flight move with it' : 'The storms stay where they are today'); clearTimeout(this.tip); this.tip = setTimeout(() => { const c = $('.cue'); if (c && document.body.dataset.screen === 'brief') c.classList.remove('on'); }, 4200); } };
     this.paintTools = paint; paint();
   }
@@ -147,7 +148,7 @@ export class Game {
     this.stamp(R.date); this.tools({ outlook: true });
     stage.storms = this.poses(0); this.marks(); stage.interactive = true; app.settle();
     const around = storms.flatMap((s) => [[7, 0], [-6, 0], [0, 9], [0, -11]].map(([a, b]) => ({ lat: Math.max(1, s.seed.lat + a), lon: s.seed.lon + b })));
-    this.home = { points: around, pad: 14, max: innerWidth < 900 ? 11 : 24 }; stage.fly(this.home, 1300);
+    this.home = { points: around, pad: 14, max: innerWidth < 900 ? 11 : 24, floor: -2 }; stage.fly(this.home, 1300);
     const ui = () => {
       const s = storms[this.pick], left = this.recon, done = s && this.flown.set.has(this.pick);
       $$('.storm').forEach((b, i) => b.setAttribute('aria-checked', i === this.pick)); this.mk.forEach((m, i) => m.el.classList.toggle('on', i === this.pick));
@@ -217,10 +218,13 @@ export class Game {
   /* One line of commentary at the foot of the map. Lines queue, so two storms never talk over each other. */
   say(e) { this.lines.push(e); $('#live').textContent = e.t; }
   speak(dt, hr, speed) {
-    const L = this.lines, step = (e) => ['hurricane', 'major', 'cat5'].indexOf(e.k), stale = (e) => hr - e.hr > 30 || (step(e) >= 0 && L.some((q) => q.i === e.i && step(q) > step(e))); while (L.length && stale(L[0])) L.shift();   // old news
-    this.airtime -= dt; const c = $('.cue'); if (this.airtime > 0 && !(this.lines.length > 1 && this.airtime < 1700)) return;
-    const e = this.lines.shift(); if (!e) { if (this.airtime < -300 && c) c.classList.remove('on'); return; }
-    this.airtime = speed > 1 ? 2300 : 3600; cue(e.t, e.d, e.s); const m = this.mk[e.i].el; m.classList.remove('ping'); void m.offsetWidth; m.classList.add('ping');
+    const { storms } = this.R;
+    const STEP = { hurricane: 2, major: 4, cat5: 6 }, RANK = { cat5: 9, land: 7, ri: 6, major: 6, erc: 5, end: 4, hurricane: 4, pair: 3 }, rank = (e) => (e.big ? 3 : 0) + (RANK[e.k] || 2);
+    const now = (e) => this.stage.storms[e.i] || {}, over = (e) => (e.k === 'end' ? false : now(e).life < 0.05 || (STEP[e.k] && catIndex(now(e).v) < STEP[e.k]) || (e.k === 'land' && now(e).v < 0.72 * storms[e.i].track[e.hr].v));
+    const L = (this.lines = this.lines.filter((e) => hr - e.hr <= (e.big ? 18 : 11) && !over(e)));   // a line that no longer matches the cards is dropped, not read out late
+    this.airtime -= dt; const c = $('.cue'); if (this.air && this.airtime > 0 && over(this.air)) this.airtime = 0; if (this.airtime > 0 && !(L.length && this.airtime < 1400)) return;
+    const e = L.sort((a, b) => rank(b) - rank(a) || a.hr - b.hr).shift(); this.air = e; if (!e) { if (this.airtime < -300 && c) c.classList.remove('on'); return; }
+    this.airtime = speed > 1 ? 2000 : 3200; cue(e.t, e.d, e.s); const m = this.mk[e.i].el; m.classList.remove('ping'); void m.offsetWidth; m.classList.add('ping');
   }
 
   /* The answer: rewind to the strongest storm at its peak and fly in beside it while
@@ -286,7 +290,7 @@ export class Game {
     this.marks(); this.sel = S.winner; this.hrTo = w.peakHr; let hr = stage.view.day * 24;
     const chart = raceChart($('.chart'), storms, { sel: this.sel, hr: this.hrTo, onScrub: (h) => { this.hrTo = h; } }); this.chart = chart;
     const pickTab = (i) => { this.sel = i; this.hrTo = storms[i].peakHr; $$('.pickers button').forEach((b, k) => b.setAttribute('aria-selected', k === i)); chart.select(i, this.hrTo); replays(env, storms[i]); this.mk.forEach((m, k) => m.el.classList.toggle('on', k === i)); if (innerWidth < 900) aim([storms[i]]); };
-    const aim = (list) => stage.fly({ points: list.flatMap((s) => s.track.filter((_, k) => k % 24 === 0 && k <= Math.max(s.peakHr + 72, 120)).flatMap((p) => [{ lat: p.lat + 3, lon: p.lon + 4 }, { lat: p.lat - 3, lon: p.lon - 4 }])), pad: innerWidth < 900 ? 26 : 14, max: innerWidth < 900 ? 12 : 20 }, 1100);
+    const aim = (list) => stage.fly({ points: list.flatMap((s) => s.track.filter((_, k) => k % 24 === 0 && k <= Math.max(s.peakHr + 72, 120)).flatMap((p) => [{ lat: p.lat + 3, lon: p.lon + 4 }, { lat: p.lat - 3, lon: p.lon - 4 }])), pad: innerWidth < 900 ? 34 : 14, min: innerWidth < 900 ? 4.6 : 3, max: innerWidth < 900 ? 12 : 20 }, 1100);
     $$('.pickers button').forEach((b) => { b.onclick = () => pickTab(+b.dataset.i); }); this.mk.forEach((m) => { m.el.onclick = () => pickTab(m.i); }); arrows($('.pickers'));
     app.settle(); pickTab(S.winner); if (innerWidth < 900 && !S.hit) aim([w, mine]);   // start with the winner and the player's own pick both in view
     // Phones: reading on opens the sheet up; back at the top it returns to the map.
@@ -406,7 +410,7 @@ function trackChart(app, D, hero) {
     stage.storms = []; stage.sunGoal = SUN; stage.goal.night = 0; app.settle();
     if (one) {   // frame the busy part of the season, not the one track that ran to Greenland
       const P = all.flatMap((s) => s.pts.filter((p, k) => k % 12 === 0 && p.v >= 34)), ref = log[0].storms[0].at.lon, x = P.map((p) => ((((p.lon - ref) % 360) + 540) % 360) - 180).sort((p, q) => p - q), y = P.map((p) => p.lat).sort((p, q) => p - q), at = (a, f) => a[Math.round((a.length - 1) * f)];
-      stage.fly({ points: [[0.02, 0.02], [0.02, 0.94], [0.98, 0.02], [0.98, 0.94]].map(([a, b]) => ({ lon: ref + at(x, a), lat: at(y, b) })).concat(all.filter((s) => s.win).map((s) => s.at)), pad: innerWidth < 900 ? 34 : 60, min: 3, max: 16 }, 2200);
+      stage.fly({ points: [[0.02, 0.02], [0.02, 0.94], [0.98, 0.02], [0.98, 0.94]].map(([a, b]) => ({ lon: ref + at(x, a), lat: at(y, b) })).concat(all.filter((s) => s.win).map((s) => s.at)), pad: innerWidth < 900 ? 30 : 60, min: 3, max: 16, floor: at(y, 0) - 6 }, 2200);
     }
     else { stage.fly({ globe: 0.96, lat: 18, lon: D.top ? D.top.s.track[D.top.s.peakHr].lon : BASINS[log[0].basin].view[0] }, 2200); stage.drift = -5; }
   };
