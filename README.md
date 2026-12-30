@@ -58,6 +58,7 @@ It needs WebGL 2 and `DecompressionStream`: Chrome or Edge 80+, Firefox 113+, Sa
 | `js/gfx/look.js` | Turns intensity, shear, core moisture and decay into a storm's appearance |
 | `js/gfx/plates.js` | List of the real satellite scenes, written by `migrate/build_clouds.py` |
 | `js/gfx/globe.js` | WebGL plumbing: textures, passes, viewports, snapshots |
+| `js/ui/portrait.js` | Small still pictures of storms for the summary and field notes |
 | `js/sim/era5.js` | Loads and samples the data pack |
 | `js/sim/model.js` | Track and intensity model |
 | `js/sim/env.js` | Packs the weather for the GPU |
@@ -96,6 +97,16 @@ cloudiness fits that day's humidity and vorticity, and lets the real steering wi
 The visible view lights that cloud by height and brightness. The infrared view is a real
 brightness temperature. Rotation is slowed down so it can be seen, which the game says, and storms are
 enlarged a little on phone-sized maps so they can be read.
+
+**The window seat.** The home screen, the reveal, the summary, the share cards and the Storm Lab's
+"From the side" view lean the camera over and look across the storm. The same shader is built a
+second time for this (`#define TILT`). Each line of sight walks down through the cloud tops until it
+meets one. Cloud heights come from the satellite temperatures and are **stretched 2.2 times**,
+because at true scale a hurricane is as thin as a coin. The sun stands low in the west: clouds cast
+real shadows across each other, hollows such as the eye see less of the sky, the water mirrors the
+sun by the Fresnel law, and the horizon turns orange where the sun is setting. At dusk tall clouds
+now and then flicker with lightning; that part is decoration, and it is off for people who prefer
+reduced motion.
 
 ## Physics
 

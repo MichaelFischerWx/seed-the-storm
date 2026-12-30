@@ -24,9 +24,9 @@ export class Game {
     const g = new Game(app), date = todayUTC(); g.mode = 'daily'; g.date = date; g.practice = practice; g.rounds = dailyRounds(date); return g;
   }
   static season(app, basin) {
-    const g = new Game(app); g.mode = 'season'; g.basin = basin; const keys = Object.keys(BASINS);
+    const g = new Game(app); g.mode = 'season'; g.basin = basin; const mix = () => Object.keys(BASINS).map((k) => [Math.random(), k]).sort((a, b) => a[0] - b[0]).map((q) => q[1]);
     const rand = () => (Math.random() * 4294967296) >>> 0;
-    g.rounds = basin === 'mix' ? Array.from({ length: 6 }, (_, i) => { const b = keys[(Math.random() * keys.length) | 0]; const s = seasonOf(BASINS[b]); return { basin: b, month: s[i], seed: rand() }; })
+    g.rounds = basin === 'mix' ? ((a) => [...a, ...mix().filter((b) => b !== a[3])].slice(0, 6))(mix()).map((b, i) => ({ basin: b, month: seasonOf(BASINS[b])[i], seed: rand() }))   // every ocean once, then two more
       : seasonOf(BASINS[basin]).map((month) => ({ basin, month, seed: rand() }));
     return g;
   }
@@ -348,7 +348,7 @@ export function summary(app, D) {
   $('#panel').innerHTML = `<div class="scroll"><p class="sub">${D.label}${D.mode === 'daily' ? `, ${+D.date.slice(8)} ${MONTHS[+D.date.slice(5, 7)]}` : ''}${D.practice ? ' (practice)' : ''}</p>
     <h2 tabindex="-1">${D.title}</h2><div class="big"><b>${D.score}</b><span>of ${maxScore(n)} points</span></div>
     <p class="line">You picked the strongest storm in ${hits} of ${n} rounds${D.bonus ? `, and saved ${plural(D.bonus / RECON_PTS, 'recon flight')} for ${D.bonus} bonus points` : ''}.${D.isBest ? ' That is a new personal best.' : D.practice || D.best <= D.score ? '' : ` Your best is ${D.best}.`}${D.mode === 'daily' && !D.practice && streak > 1 ? ` You are on a ${streak}-day streak.` : ''}</p>
-    <ol class="rows">${D.rows.map((r) => `<li class="${r.hit ? 'hit' : r.near ? 'near' : 'miss'}"><span class="pic">${r.art ? portrait(stage, `${r.year}-${r.month}-${r.art.seed}`, { ...r.art, v: r.best }, 8.4) : ''}<span class="dot">${icon(r.hit ? 'check' : r.near ? 'aim' : 'close')}</span></span><span><b>${MONTHS[r.month]} ${r.year}</b><small>${BASINS[r.basin].name}. ${r.hit ? `${esc(r.name)}, ${r.mine} kt` : `${esc(r.name)} made ${r.mine} kt, ${esc(r.winner)} made ${r.best}`}</small></span><span class="p">${r.double ? '<em>×2</em> ' : ''}${r.total}</span></li>`).join('')}</ol>
+    <ol class="rows">${D.rows.map((r) => `<li class="${r.hit ? 'hit' : r.near ? 'near' : 'miss'}"><span class="pic">${r.art ? portrait(stage, `${r.year}-${r.month}-${r.art.seed}`, { ...r.art, v: r.best }, 8.4) : ''}<span class="dot">${icon(r.hit ? 'check' : r.near ? 'aim' : 'close')}</span></span><span><b>${BASINS[r.basin].name}, ${MON[r.month]} ${r.year}</b><small>${r.hit ? `${esc(r.name)} won with ${r.mine} kt` : `${esc(r.name)} made ${r.mine} kt, ${esc(r.winner)} ${r.best} kt`}</small></span><span class="p">${r.double ? '<em>×2</em> ' : ''}${r.total}</span></li>`).join('')}</ol>
     <div id="ranks"></div></div>
     <div class="go"><button class="btn sg">${icon('share')}Share</button><button class="btn primary hm">${D.mode === 'daily' ? 'Done' : 'Play again'}</button></div>`;
   $('.sg').onclick = () => shareGame(stage, D); $('.hm').onclick = () => (D.mode === 'daily' ? app.home() : app.play(Game.season(app, D.game.basin)));
