@@ -217,7 +217,7 @@ export class Stage {
   _draw(dt) {
     const c = this.ctx, d = this.di; c.restore(); c.save(); c.setTransform(d, 0, 0, d, 0, 0); this._hole(c);
     c.clearRect(0, 0, this.w, this.h); if (this.cam.tilt > 0.35) return;               // lines, streaks and badges belong to the map, not to the window seat
-    this._lines(c); if (this.wind && this.env && !(this.trip && this.trip.dip > 0.2)) this._streaks(dt);   // hidden only while the camera flies far
+    this._lines(c); this._ties(c); if (this.wind && this.env && !(this.trip && this.trip.dip > 0.2)) this._streaks(dt);   // hidden only while the camera flies far
   }
   _lines(c) {
     const pj = projector(this.cam), a = {}, b = {};
@@ -239,6 +239,34 @@ export class Stage {
       c.globalAlpha = 1;
     }
     if (!this.tracks.some((t) => t.labels || t.shade)) this._clear(c);
+  }
+
+  /* Arrows from a storm to one it is shearing, with how much it adds. The strongest few;
+   * each label takes the freest spot beside its arrow. */
+  _ties(c) {
+    const small = this.w < 900, f = this.frame, S = this._tag || (this._tag = {}), full = [], L = ((this.ties && this.ties()) || []).sort((a, b) => b.kt - a.kt).slice(0, small ? 2 : 3).flatMap((t) => {
+      const p = this.px(t.a.lat, t.a.lon), q = this.px(t.b.lat, t.b.lon), dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy); if (p.z < 0 || q.z < 0 || d < 44) return [];
+      const mx = (p.x + q.x) / 2 + dy * 0.2, my = (p.y + q.y) / 2 - dx * 0.2, k0 = Math.min(0.2, 30 / d), at = (k) => [(1 - k) ** 2 * p.x + 2 * k * (1 - k) * mx + k * k * q.x, (1 - k) ** 2 * p.y + 2 * k * (1 - k) * my + k * k * q.y];
+      return [{ ...t, at, nx: dy / d, ny: -dx / d, pts: Array.from({ length: 21 }, (_, i) => at(k0 + ((1 - 2 * k0) * i) / 20)) }];
+    }); if (!L.length) return;
+    c.lineCap = c.lineJoin = 'round'; const z = small ? 9 : 11;
+    for (const { pts, alpha } of L) {
+      const [x, y] = pts[20], [u, v] = pts[18], b = Math.atan2(y - v, x - u); c.globalAlpha = alpha; c.beginPath(); for (const q of pts) c.lineTo(...q);
+      c.moveTo(x - z * Math.cos(b - 0.55), y - z * Math.sin(b - 0.55)); c.lineTo(x, y); c.lineTo(x - z * Math.cos(b + 0.55), y - z * Math.sin(b + 0.55));
+      c.strokeStyle = '#04101cb0'; c.lineWidth = 6.5; c.stroke(); c.strokeStyle = '#ff9d86'; c.lineWidth = 2.8; c.stroke();
+    }
+    const h = small ? 11 : 12; for (const m of this.marks) { if (m.at) full.push([m.at.x, m.at.y, 15, 15]); if (m.at && m.box) full.push([m.box.x, m.box.y, m.box.w, 13]); }
+    c.font = `680 ${small ? 12.5 : 13}px Archivo, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    for (const t of L) {
+      const s = `+${t.kt} kt${small ? '' : ' shear'}`, w = c.measureText(s).width / 2 + 7; let low = 99, spot = null;
+      [0.5, 0.3, 0.7, 0.1, 0.9].forEach((k, i) => [0, 1, -1, 1.7, -1.7].forEach((e, j) => {
+        const [ax, ay] = t.at(k), out = Math.abs(t.nx) * w + Math.abs(t.ny) * h + 5, x = ax + t.nx * out * e, y = ay + t.ny * out * e, id = `${i}${j}`;
+        const hit = full.reduce((n, q) => n + (Math.abs(q[0] - x) < q[2] + w && Math.abs(q[1] - y) < q[3] + h ? 3 : 0), 0) + L.reduce((n, o) => n + o.pts.filter((q, g) => Math.abs(q[0] - x) < w + 3 && Math.abs(q[1] - y) < h + 3 && (o !== t || g > 14 || g < 3 || j)).length * 0.5, 0);
+        const cost = hit + (x - w < f.x + 4 || x + w > f.x + f.w - 4 || y - h < f.y + 4 || y + h > f.y + f.h - 4 ? 20 : 0) + (e ? 0.3 * Math.abs(e) : t.pts.length && Math.hypot(t.pts[20][0] - t.pts[0][0], t.pts[20][1] - t.pts[0][1]) < 2 * w + 40 ? 4 : 0) + i * 0.15 - (S[t.id] === id ? 0.8 : 0);
+        if (cost < low) { low = cost; spot = { x, y, id }; }
+      })); if (!spot) continue; S[t.id] = spot.id; full.push([spot.x, spot.y, w, h]);
+      c.globalAlpha = t.alpha; c.fillStyle = '#0a1824eb'; c.beginPath(); c.roundRect(spot.x - w, spot.y - h, 2 * w, 2 * h, 8); c.fill(); c.fillStyle = '#ffd9cf'; c.fillText(s, spot.x, spot.y + 0.5);
+    } c.globalAlpha = 1;
   }
 
   /* Track lines stop short of the storms, so they never cross out an eye. */

@@ -18,8 +18,9 @@
  *            ring of thunderstorms, which starves the first and takes its place. The
  *            wind dips and usually comes back. When it starts is drawn from the
  *            storm's birthplace; how often and how deep is matched to best tracks.
- * Neighbors  Storms within 1400 km swing each other around, and a storm crossing
- *            the cold water another left behind finds less heat.
+ * Neighbors  Storms within 1400 km swing each other around. Each also shears the
+ *            others: its winds turn one way near the sea and the other way aloft. And
+ *            a storm crossing the cold water another left behind finds less heat.
  *
  * The equations, α, h, ε and κ follow the paper, which uses a constant χ. Here χ
  * varies with humidity. The other constants were fitted to IBTrACS storms from even
@@ -63,6 +64,13 @@ const ERC_DEPTH = 0.35;                      // share of the heat supply lost at
 // wind around them explains: 3.6 m/s at 300-700 km, 2.1 at 700-1000, 0.6 at 1000-1300,
 // nothing clear beyond. The wake is the ERA5 sea-surface cooling behind 3,800 storm-days.
 const REACH = 1400, PUSH = 1.5, MERGE = 250; // km, m/s at 870 km for a 65-kt neighbor, km
+// The shear is what ERA5 shows around real storms: 12 kt clockwise and 5 kt outward at
+// 600 km from a 65-kt storm. Inside 700 km it is mostly the storm's own low-level swirl,
+// farther out mostly its outflow. With it, storms run along the observed tracks of real
+// ones with a neighbor inside 1500 km end up 2.5 kt too strong instead of 7.7. It only
+// ever adds: real storms gain nothing where it opposes the background. See
+// migrate/measure_neighbor_shear.py and validate_neighbors.mjs.
+const SWIRL = [6.3, 1100, 1.32], OUTFLOW = [2.5, 975, 1.5], SHEAR_REACH = 2000;   // m/s, km, how fast it fades; km
 const WAKE_REACH = 700, WAKE_K = 2.2, WAKE_DAYS = 12, PI_PER_K = 0.146;   // km, K, days to fade, share of Vp lost per K
 
 /* Fraction of the inner core (0.9 deg) over land: felt over an area, not at a point. */
@@ -105,6 +113,14 @@ function pushFrom(q, lat, lon) {
   const [x, y] = offset(q, lat, lon), d = Math.hypot(x, y); if (d >= REACH || d < 1) return null;
   const r = Math.max(350, d), t = Math.min(1, (REACH - r) / 500), p = PUSH * Math.pow(870 / r, 1.6) * t * t * (3 - 2 * t) * Math.max(0.5, Math.min(1.7, Math.pow(q.v / 65, 0.6)));
   return [(-y / d) * p, (x / d) * p];
+}
+/* The 200-850 hPa shear a neighbor puts on a point, m/s: clockwise around it and
+ * away from it. */
+export function shearFrom(q, lat, lon) {
+  if (Math.abs(lat - q.lat) > 18) return null;
+  const [x, y] = offset(q, lat, lon), d = Math.hypot(x, y); if (d >= SHEAR_REACH || d < 1) return null;
+  const t = Math.min(1, (SHEAR_REACH - d) / 500), g = Math.sqrt((q.v / 65) * Math.min(1, d / 500)) * t * t * (3 - 2 * t), at = ([a, r, p]) => a * g * Math.exp(-Math.pow(Math.max(0, d - 600) / r, p));
+  const c = at(SWIRL), o = at(OUTFLOW); return [(o * x + c * y) / d, (o * y - c * x) / d];
 }
 const degPerHour = (m, lat) => [(m[1] * 3600) / DEG_M, (m[0] * 3600) / (DEG_M * Math.max(0.1, Math.cos(lat * RAD)))];
 /* Current motion as { kt, dir } with dir in compass degrees (toward). near: other
@@ -176,16 +192,23 @@ class Run {
     Object.assign(this, { env, seed, what, lat: seed.lat, lon: seed.lon, s: { v: START_KT, m: 0 }, track: [], ace: 0, peakV: 0, peakHr: 0, end: '', drift: null, here: null, clock: 0, erc: -1, cycles: 0 });
   }
   /* The weather at the storm's center. A replay reads it off the original track. */
-  look(hr, rest) {
+  look(hr, rest, near) {
     const { env, lat, lon, what } = this, old = what && what.path && what.path[hr]; let e;
     if (old) { e = { ...old }; delete e.erc; } else {
       const day = env.start + hr / 24, a = airAt(env, day, lat, lon), o = oceanAt(env, lat, lon), mpi = bilinear(env.mpi.values, env.mpi.grid, lat, lon);
       e = { hr, lat, lon, shear: Math.hypot(a.su, a.sv) * MS_KT, dir: Math.atan2(a.sv, a.su), rh: a.rh, mpi: mpi === mpi ? mpi : 0, hm: o.hm, gm: o.gm, ut: 5, lf: landFraction(env, lat, lon) };
-      if (rest) this.chill(e, rest);
+      if (near) this.tear(e, a, near); if (rest) this.chill(e, rest);
     }
     if (what) { if (what.calm) e.shear = Math.min(e.shear, 5); if (what.moist) e.rh = Math.max(e.rh, 80); if (what.noWake) e.noWake = true; }
     if (this.erc >= 0) e.erc = Math.min(1, this.erc / ERC_HOURS);
     return e;
+  }
+  /* Shear the other storms add to the background's. `torn` is the share of the one that
+   * adds the most. */
+  tear(e, a, near) {
+    let u = a.su, v = a.sv, top = 0, all = 0, by = -1;
+    for (const q of near) { const s = shearFrom(q, e.lat, e.lon); if (!s) continue; u += s[0]; v += s[1]; const k = s[0] * a.su + s[1] * a.sv + s[0] * s[0] + s[1] * s[1]; if (k > 0) all += k; if (k > top) { top = k; by = q.id; } }
+    const add = Math.hypot(u, v) * MS_KT - e.shear; if (add > 0 && by >= 0) { e.shear += add; e.dir = Math.atan2(v, u); e.torn = (add * top) / all; e.tornBy = by; }
   }
   /* Cold water other storms left here, in K, and what it takes off the fuel. */
   chill(e, rest) {
@@ -216,7 +239,7 @@ class Run {
       if (b) { this.drift = degPerHour(b, lat + p[0] * h); this.drift.ms = Math.hypot(b[0], b[1]); } else this.drift = null;
       this.pair = null; if (near && p) for (const q of near) for (const f of [pushFrom(q, lat, lon), pushFrom(q, lat + p[0] * h, lon + p[1] * h)]) { const k = f && Math.hypot(f[0], f[1]); if (k && !(this.pair && this.pair.k > k)) this.pair = { k, by: q.id }; }
     }
-    const e = this.here || this.look(hr, rest), old = path && path[hr], d = this.drift; if (old) e.ut = old.ut; else if (d) e.ut = Math.max(0.5, d.ms);
+    const e = this.here || this.look(hr, rest, near), old = path && path[hr], d = this.drift; if (old) e.ut = old.ut; else if (d) e.ut = Math.max(0.5, d.ms);
     if (hr === 0) s.m = startMoisture(s.v, e);
     if (this.pair) { e.push = this.pair.k; e.pushBy = this.pair.by; }
     e.v = s.v * friction(e.lf); e.m = s.m; e.land = e.lf >= 0.5; this.track.push(e);
@@ -225,7 +248,7 @@ class Run {
     const next = path && path[hr + 1];
     if (!next && (!d || lat + d[0] > 58 || lat + d[0] < 0)) { this.end = 'left-map'; return; }
     this.lat = next ? next.lat : lat + d[0]; this.lon = next ? next.lon : lon + d[1];
-    this.eyewall(e); this.here = this.look(hr + 1, rest); this.here.ut = e.ut;
+    this.eyewall(e); this.here = this.look(hr + 1, rest, near); this.here.ut = e.ut;
     this.s = step(s, e, this.here);
     if (this.s.v < V_DEAD) this.end = 'dissipated';
   }
@@ -257,7 +280,7 @@ export function grow(env, seeds, days = RACE_DAYS) {
     for (const r of live) r.hour(hr, r.rest, now.filter((q) => q.r !== r));
     for (const a of live) for (const b of live) if (a !== b && !a.end && !b.end && a.s.v <= b.s.v && Math.hypot(...offset(a, b.lat, b.lon)) < MERGE) { a.end = 'merged'; a.into = b.id; }
   }
-  return runs.map((r) => ({ ...r.result(), met: r.track.some((p) => p.push || p.chill) || r.end === 'merged' }));
+  return runs.map((r) => ({ ...r.result(), met: r.track.some((p) => p.push || p.chill || p.torn) || r.end === 'merged' }));
 }
 
 /* The same storm on the same path with one thing changed at a time: what was

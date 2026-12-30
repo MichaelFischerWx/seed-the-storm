@@ -11,7 +11,8 @@ Play it at <https://michaelfischerwx.github.io/seed-the-storm/>.
 
 1. **Read the weather.** Satellite, infrared, wind shear, humidity and ocean limit
    layers, steering winds, and a slider that runs the weather forward up to seven days. Three
-   recon flights per game show one storm's next five days. A storm that recon has flown moves along
+   recon flights per game show one storm's next five days. Arrows on the Shear layer show which storms
+   are shearing each other, and by how much. A storm that recon has flown moves along
    its path as you look ahead, so you can see what it will meet.
 2. **Make the call.** Pick a storm and its peak category. Double one round per game.
 3. **Watch the race.** Up to 15 days, with a live close-up of each storm.
@@ -164,6 +165,13 @@ Air is stretched about ten times in height, and the sea much more. Parcel speeds
   closer or stronger. A storm also leaves a cold wake, up to about 1.5 °C, that fades over about
   12 days, and another storm crossing it loses about 15% of its potential intensity per
   degree. Two storms that come within 250 km merge.
+- **Shear between storms.** A storm's winds run counter-clockwise near the sea and clockwise and
+  outward aloft, and that difference is wind shear for anything nearby. How much was measured in ERA5
+  around 14,000 storm-days: 600 km from a 65 kt storm it is about 12 kt clockwise and 5 kt outward,
+  about half that at 1,500 km, and it grows with the square root of the storm's wind. Inside about 700 km
+  it is mostly the low-level swirl, beyond that mostly the outflow. It is added to the background shear as
+  a vector and fades out by 2,000 km. It can add shear but never cancel it, because the real storms
+  below gained nothing where the two were opposed.
 - **Birthplaces.** Seeds are drawn from climatological hot spots, then thinned with a
   ventilation index (Tang and Emanuel 2012), because real storms form where shear and dry
   air do about a third of the damage they do at a random warm spot. None is dealt in more than 40 kt of shear.
@@ -198,9 +206,15 @@ What was tried for this version, scored on the same held-out years:
 |---|---|---|
 | Deep-layer steering | 72 h track error 546 → 380 km | yes |
 | Neighbors steering each other | 72 h track error −4% for the 96 storms with a neighbor within 1,300 km, −13% for the 32 within 900 km | yes |
+| Shear between storms | on real tracks, storms with a neighbor within 1,500 km: wind error −1.6 kt (95% range −2.6 to −0.6), average bias +9.6 → +4.9 kt | yes |
 | Crossing cold wakes | wind errors 0.1–0.5 kt smaller for storms that crossed one | yes, small |
 | Eyewall replacement | no change in error, realistic weaken-and-recover cycles | yes |
 | Daily instead of monthly potential intensity | peak correlation 0.755 → 0.764 on real tracks | no, not worth the data |
+
+The shear between storms has its own check, `migrate/validate_neighbors.mjs`, because the storms above are
+grown one at a time. Its strength was measured from even years (`migrate/measure_neighbor_shear.py`), not
+tuned on the winds, but the rule that it never cancels background shear was chosen after seeing both halves
+of the record.
 
 This is not a forecast score: the weather comes from reanalysis, so the model knows the
 winds that actually followed.

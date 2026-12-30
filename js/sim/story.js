@@ -30,7 +30,7 @@ export function facts(s) {
     peak: kt5(s.peakV), cat: catIndex(s.peakV), pk, upShear: mean.shear, upRh: mean.rh, upMpi: mean.mpi,
     ri: Math.round(ri), riHr, landHr: land, landV: land > 0 ? T[land - 1].v : land === 0 ? T[0].v : 0, coolHr: cool, turnHr: turn, days: (T.length - 1) / 24,
     shearHr: spell(T, (p) => p.shear >= 25 && p.lf < 0.4), dryHr: spell(T, (p) => p.rh < 38 && p.lf < 0.4), wakeHr: spell(T, (p) => p.v >= 64 && p.lf < 0.1 && p.mpi > 90 && wake(p.v, p) < 0.62),
-    pairHr: spell(T, (p) => p.push >= 1.2 && p.v >= 30), trailHr: spell(T, (p) => p.chill >= 0.35 && p.v >= 40 && p.lf < 0.1), ercHr: T.findIndex((p) => p.erc >= 0),
+    tornHr: spell(T, (p) => p.torn >= 6 && p.v >= 38 && p.lf < 0.3), pairHr: spell(T, (p) => p.push >= 1.2 && p.v >= 30), trailHr: spell(T, (p) => p.chill >= 0.35 && p.v >= 40 && p.lf < 0.1), ercHr: T.findIndex((p) => p.erc >= 0),
     ceiling: Math.max(...up.map((p) => (p.mpi > 0 ? p.v / p.mpi : 0))), topMpi: Math.max(...(water.length ? water : up).map((p) => p.mpi)),
     grewIn: Math.max(...T.slice(0, Math.max(1, pk - 5)).filter((p, h) => T[Math.min(pk, h + 6)].v > p.v + 1).map((p) => p.shear), 0), again: -1, againV: 0,
   };
@@ -50,6 +50,9 @@ export function facts(s) {
   const trail = cause[0] === 'cool' && late.chill - was.chill > 0.25 && 0.146 * (late.chill - was.chill) * was.mpi > 0.5 * (was.mpi - late.mpi), swap = f.ercHr >= 0 && f.ercHr >= pk - 14 && f.ercHr <= pk + 2;
   f.trailBy = trail ? (after.find((p) => p.chill > 0.25) || {}).chillBy : -1;
   f.stop = s.end === 'merged' && left < 30 ? 'merged' : s.end === 'left-basin' && left < 30 ? 'basin' : s.end === 'left-map' && left < 30 ? 'north' : al > 0.22 ? 'land' : s.end === 'horizon' && left < 8 ? 'time' : swap ? 'eyewall' : cause[1] < 5 ? 'ceiling' : trail ? 'trail' : cause[0];
+  // Shear that came from another storm, when it was a fair part of what stopped this one.
+  const calmer = wet.length ? wet : after, lent = avg(calmer, (p) => p.torn || 0), worst = calmer.reduce((m, p) => ((p.torn || 0) > (m.torn || 0) ? p : m), {});
+  f.lent = lent >= 4 && lent >= 0.22 * late.shear ? { kt: Math.round(worst.torn), by: worst.tornBy } : null;
   f.also = f.stop === 'eyewall' && cause[1] >= 12 ? cause[0] : '';
   return f;
 }
@@ -64,7 +67,7 @@ function stopped(s, f) {
   const n = s.name, mid = s.mid || n, d = day(f.pk), A = f.after, early = f.pk < 12, parched = A.rh < 50 && (early || A.maxShear >= 20 || (f.cap >= 40 && f.cap <= f.peak - 5)) ? ` ${early ? 'The air around it was dry too' : 'By then the air around it was dry'}, near ${Math.round(A.rh)}% humidity, which made it worse.` : '';
   switch (f.stop) {
     case 'land': return early ? `${n} formed too close to land and never had the open water it needed.` : `${n} was cut off from the ocean when it ran into land after ${d}.`;
-    case 'shear': return (early ? `${n} spent its first days in ${Math.round(A.shear)} kt of wind shear and never got organized.` : A.maxShear < 20 && A.rh < 50 && !(f.cap >= 40 && f.cap <= f.peak - 5) ? `After ${d}, dry air closed in on ${mid}: humidity near ${Math.round(A.rh)}%, with enough shear (${Math.round(A.maxShear)} kt) to carry it into the core.` : A.maxShear < 26 ? `After ${d}, wind shear ${A.maxShear <= f.grewIn + 1 ? 'was back up' : 'rose'} to ${Math.round(A.maxShear)} kt.${f.cap >= 40 && f.cap <= f.peak - 5 ? ` With that much, about ${f.cap} kt was the most ${mid} could hold.` : ` That was enough to stop ${mid} from growing any further.`}` : `After ${d}, wind shear climbed to ${Math.round(A.maxShear)} kt and tilted ${mid} apart.`) + parched;
+    case 'shear': return (early ? `${n} spent its first days in ${Math.round(A.shear)} kt of wind shear and never got organized.` : A.maxShear < 20 && A.rh < 50 && !(f.cap >= 40 && f.cap <= f.peak - 5) ? `After ${d}, dry air closed in on ${mid}: humidity near ${Math.round(A.rh)}%, with enough shear (${Math.round(A.maxShear)} kt) to carry it into the core.` : A.maxShear < 26 ? `After ${d}, wind shear ${A.maxShear <= f.grewIn + 1 ? 'was back up' : 'rose'} to ${Math.round(A.maxShear)} kt.${f.cap >= 40 && f.cap <= f.peak - 5 ? ` With that much, about ${f.cap} kt was the most ${mid} could hold.` : ` That was enough to stop ${mid} from growing any further.`}` : `After ${d}, wind shear climbed to ${Math.round(A.maxShear)} kt and tilted ${mid} apart.`) + (f.lent ? ` ${other(s, f.lent.by)}’s winds supplied up to ${f.lent.kt} kt of the shear.`.replace(/^ a/, ' A') : '') + parched;
     case 'dry': return early ? `${n} started out in dry air, with humidity near ${Math.round(A.rh)}%, and its thunderstorms never took hold.` : A.minRh >= 55 ? `After ${d}, ${mid} left the moistest air behind. With humidity down to ${Math.round(A.minRh)}% and ${Math.round(A.maxShear)} kt of shear, it could not hold its strength.` : `After ${d}, ${mid} ran into dry air. Humidity fell to ${Math.round(A.minRh)}%, and shear carried that air into the core.`;
     case 'cool': return early ? `${n} formed over water too cool to feed it.` : A.minMpi < 70 ? `${n} moved over cool water after ${d}, where the ocean could no longer feed it.` : `After ${d}, ${mid} left water that could support ${kt5(f.before.mpi)} kt for water that could support only ${kt5(A.mpi)} kt.`;
     case 'wake': return early ? `${n} sat over a thin layer of warm water and soon stirred up the cold water below.` : A.slower && A.ut < 4.2 ? `After ${d}, ${mid} slowed to about ${Math.round(A.ut * MS_KT)} kt and stirred up cold water from below, cooling its own supply.` : `After ${d}, ${mid} crossed a thinner layer of warm water and stirred up the cold water beneath it.`;
@@ -112,11 +115,13 @@ export function whyWinner(w, all) {
 /* Things worth interrupting the race for, in time order. */
 export function events(s, term) {
   const T = s.track, f = facts(s), out = [], n = s.name, Term = term[0].toUpperCase() + term.slice(1);
+  const tilt = (p) => (p.torn >= 5 && p.torn >= 0.25 * p.shear ? `${Math.round(p.shear)} kt, ${Math.round(p.torn)} of it from ${other(s, p.tornBy)}` : `${Math.round(p.shear)} kt is tilting the storm`);
   let c = catIndex(T[0].v);
   for (const p of T) { const k = catIndex(p.v); if (k > c) { c = k; if (k === 2) out.push({ hr: p.hr, k: 'hurricane', t: `${n} becomes a ${term}` }); else if (k === 4) out.push({ hr: p.hr, k: 'major', t: `${n} hits Category 3` }); else if (k === 6) out.push({ hr: p.hr, k: 'cat5', big: 1, t: `${n} reaches Category 5` }); } }
   if (f.ri >= 30) { let h = 24; while (h < f.riHr && Math.round(T[h].v - T[h - 24].v) < 30) h++; out.push({ hr: h, k: 'ri', big: f.ri >= 40 ? 1 : 0, t: `${n}: rapid intensification`, d: `Up ${Math.round(T[h].v - T[h - 24].v)} kt in 24 hours` }); }
   if (f.landHr > 0 && f.landV >= 34) out.push({ hr: f.landHr, k: 'land', big: f.landV >= 64 ? 1 : 0, t: `${n} makes landfall`, d: `At ${kt5(f.landV)} kt. No ocean, no fuel` });
-  if (f.shearHr > 0 && T[f.shearHr].v >= 40) out.push({ hr: f.shearHr + 4, k: 'shear', t: `${n} hits strong shear`, d: `${Math.round(T[Math.min(T.length - 1, f.shearHr + 4)].shear)} kt is tilting the storm` });
+  if (f.shearHr > 0 && T[f.shearHr].v >= 40) out.push({ hr: f.shearHr + 4, k: 'shear', t: `${n} hits strong shear`, d: tilt(T[Math.min(T.length - 1, f.shearHr + 4)]) });
+  if (f.tornHr >= 0 && f.tornHr < T.length - 6 && !(f.shearHr > 0 && Math.abs(f.shearHr - f.tornHr) < 30)) { const p = T[Math.min(T.length - 1, f.tornHr + 6)]; if (p.torn) out.push({ hr: p.hr, k: 'torn', pair: `torn${[s.i, p.tornBy].sort().join()}`, t: `${other(s, p.tornBy)} is shearing ${n}`.replace(/^a/, 'A'), d: `Its winds add ${Math.round(p.torn)} kt of shear` }); }
   if (f.dryHr > 0 && T[f.dryHr].v >= 45) out.push({ hr: f.dryHr + 2, k: 'dry', t: `${n} pulls in dry air`, d: `Humidity ${Math.round(T[Math.min(T.length - 1, f.dryHr + 2)].rh)}%` });
   if (f.wakeHr > 0) out.push({ hr: f.wakeHr, k: 'wake', t: `${n} is churning up cold water`, d: `Moving at only ${Math.round(T[f.wakeHr].ut * MS_KT)} kt` });
   if (f.pairHr >= 0 && f.pairHr < T.length - 6) { const h = Math.max(6, f.pairHr), by = T[h].pushBy; out.push({ hr: h, k: 'pair', pair: [s.i, by].sort().join(), t: `${n} and ${other(s, by)} swing each other around`, d: 'Storms this close steer each other' }); }

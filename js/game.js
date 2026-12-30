@@ -131,6 +131,12 @@ export class Game {
     this.stage.setMarks(this.mk);
   }
 
+  /* Which storm is shearing which at hour `hr`: always on the Shear layer, and for the picked storm on any layer. */
+  tied(hr, only = -1, fade = 1) {
+    const { stage } = this, S = this.R.storms, h = Math.round(hr); if (S.length < 2 || fade <= 0) return [];
+    return S.flatMap((s, i) => { const p = s.track[h], q = p && p.torn > 3 && S[p.tornBy]; if (!q || !stage.storms[i] || h >= q.track.length || (stage.mode !== 'shear' && i !== only)) return []; return [{ id: i, a: stage.storms[p.tornBy], b: stage.storms[i], kt: Math.round(p.torn), alpha: fade * Math.min(1, (p.torn - 3) / 1.5) }]; });
+  }
+
   // ---- 1. brief + forecast ---------------------------------------------------
   brief() {
     const { app, stage, R } = this, { storms, basin, env } = R;
@@ -173,6 +179,7 @@ export class Game {
       stage.view.day += (this.dayTo - stage.view.day) * (1 - Math.exp(-dt / 220)); if (!this.flown.set.size) return;
       stage.storms = this.poses(storms.map((_, i) => (this.flown.set.has(i) ? Math.min(120, stage.view.day * 24) : 0))); stage.storms.forEach((p, i) => { if (this.mk[i]) { this.mk[i].lat = p.lat; this.mk[i].lon = p.lon; } });
     };
+    stage.ties = () => this.tied(2, this.pick, 1 - 2 * stage.view.day);
     ui(); if (this.i === 0 && !store.get().tipped && innerWidth >= 900) { store.set({ tipped: 1 }); cue('Try Shear, Humidity and Ocean first', 'They show what each storm is heading into'); clearTimeout(this.tip); this.tip = setTimeout(() => { const c = $('.cue'); if (c && document.body.dataset.screen === 'brief') c.classList.remove('on'); }, 6500); }
   }
 
@@ -195,6 +202,7 @@ export class Game {
     $('#spd').onclick = (e) => { speed = speed === 1 ? 2 : speed === 2 ? 0.5 : 1; e.currentTarget.textContent = speed === 0.5 ? '½×' : `${speed}×`; };
     $('#skip').onclick = finish; $('#lay').onclick = (e) => { const on = $('#tools').classList.toggle('all'); e.currentTarget.setAttribute('aria-expanded', on); app.settle(); };
     stage.interactive = true; stage.free = false; this.lines = []; this.airtime = 0; let camT = 0, lead = -1;
+    stage.ties = () => this.tied(hr);
     stage.onTick = (dt) => {
       this.speak(dt, hr, speed);
       const boost = slow > 0 ? 0.28 : 1; if (slow > 0) slow -= dt;
