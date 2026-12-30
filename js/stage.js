@@ -87,6 +87,11 @@ export class Stage {
     const far = Math.min(1, (Math.abs(dl) + Math.abs(to.lat - from.lat)) / 90);
     this.trip = { t: 0, ms: ms * (1 + far * 0.6), from, to, dl, dip: far };
   }
+  /* Fly down beside a storm: a window seat, with the horizon in view. */
+  beside(s, ms, { half = 3.7, tilt = 1.1, turn = 0.05, fy = 0.05, dusk = false } = {}) {
+    this.sunGoal = dusk ? DUSK : LOW_SUN; this.goal.night = dusk ? 1 : 0;
+    this.fly({ lon: s.lon, lat: s.lat, half: half * (s.size || 1), tilt, head: -1, turn, fy }, ms);
+  }
   _camera(dt) {
     const T = this.trip, c = this.cam;
     if (T) {

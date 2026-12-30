@@ -3,7 +3,7 @@ import { loadClimo } from './sim/era5.js';
 import { integrate, whatIf, headingAt, kt5, catIndex, RACE_DAYS, landFraction, draw } from './sim/model.js';
 import { BASINS, MONTHS, MON, rng, dealRound, seasonOf, isWarmOcean, grid3, sizeOf } from './sim/deal.js';
 import { facts, fate, whyWinner, events, strength } from './sim/story.js';
-import { stormAt, reducedMotion, LOW_SUN } from './stage.js';
+import { stormAt, reducedMotion } from './stage.js';
 import { cloudsOf } from './gfx/look.js';
 import { raceChart } from './ui/chart.js';
 import { scoreRound, rankFor, maxScore, dailyRounds, todayUTC, yesterday, RECON, RECON_PTS } from './score.js';
@@ -165,13 +165,13 @@ export class Game {
     let hr = 0, play = true, speed = 1, slow = 0, slowed = 0, hold = 0, finished = false; const seen = new Set(), ev = storms.flatMap((s, i) => events(s, basin.term).map((e) => ({ ...e, i }))).sort((a, b) => a.hr - b.hr).filter((e, k, all) => !e.pair || all.findIndex((q) => q.pair === e.pair) === k);
     const lanes = $$('.lane'), refs = lanes.map((l) => ({ kt: $('.kt b', l), ct: $('.ct', l), bar: $('.gauge i', l), pk: $('.gauge u', l), l }));
     stage.windows = lanes.map((l, i) => ({ el: $('.win', l), storm: () => stage.storms[i], ax: innerWidth < 900 ? 0.5 : 0.31, ay: innerWidth < 900 ? 0.46 : 0.5, fit: innerWidth < 900 ? 1.05 : 1, round: 14, span: 10 }));
-    const finish = () => { if (finished) return; finished = true; stage.onTick = null; opts.done ? opts.done() : this.reveal(); };
+    const finish = () => { if (finished) return; finished = true; stage.onTick = null; this.reveal(opts.done); };
     $('#pp').onclick = (e) => { play = !play; e.currentTarget.innerHTML = icon(play ? 'pause' : 'play'); e.currentTarget.setAttribute('aria-label', play ? 'Pause' : 'Play'); };
     $('#spd').onclick = (e) => { speed = speed === 1 ? 2 : speed === 2 ? 0.5 : 1; e.currentTarget.textContent = speed === 0.5 ? '½×' : `${speed}×`; };
     $('#skip').onclick = finish;
     stage.interactive = true; stage.free = false; this.lines = []; this.airtime = 0; let camT = 0, lead = -1;
     stage.onTick = (dt) => {
-      this.speak(dt);
+      this.speak(dt, hr, speed);
       const boost = slow > 0 ? 0.28 : 1; if (slow > 0) slow -= dt;
       if (play) hr = Math.min(end, hr + (dt / 1000) * 10.5 * speed * boost);
       stage.view.day = hr / 24; stage.storms = this.poses(hr);
@@ -192,23 +192,24 @@ export class Game {
   prepare2() { if (this.i + 1 < this.rounds.length) this.prepare(this.i + 1).catch(() => {}); }
   /* One line of commentary at the foot of the map. Lines queue, so two storms never talk over each other. */
   say(e) { this.lines.push(e); $('#live').textContent = e.t; }
-  speak(dt) {
+  speak(dt, hr, speed) {
+    while (this.lines.length && hr - this.lines[0].hr > 30) this.lines.shift();   // old news
     this.airtime -= dt; const c = $('.cue'); if (this.airtime > 0 && !(this.lines.length > 1 && this.airtime < 1700)) return;
     const e = this.lines.shift(); if (!e) { if (this.airtime < -300 && c) c.classList.remove('on'); return; }
-    this.airtime = 3600; cue(e.t, e.d, e.s); const m = this.mk[e.i].el; m.classList.remove('ping'); void m.offsetWidth; m.classList.add('ping');
+    this.airtime = speed > 1 ? 2300 : 3600; cue(e.t, e.d, e.s); const m = this.mk[e.i].el; m.classList.remove('ping'); void m.offsetWidth; m.classList.add('ping');
   }
 
-  /* The answer: rewind to the strongest storm at its peak and fly in close. */
-  reveal() {
-    const { app, stage, R } = this, S = scoreRound(R.storms, this.pick, this.call, false), w = R.storms[S.winner], v = kt5(w.peakV);
-    if (reducedMotion()) return this.debrief();
-    app.screen('reveal'); this.bar(); stage.windows = []; stage.tracks = []; stage.setMarks([]); stage.setMode('sat'); stage.interactive = false; stage.sizeBoost = 1;
-    $('#panel').innerHTML = `<div class="who"><span class="badge" style="--c:${STORM[w.i]}">${w.letter}</span><span>${S.hit ? 'Your pick was the strongest' : 'The strongest storm'}</span></div><h2>${esc(w.name)}</h2><div class="kt"><b>${v}</b><small>kt</small></div><div class="ct">${strength(w.peakV, R.basin.term)}</div>`;
-    app.settle(); $('#live').textContent = `${w.name} was the strongest, at ${v} knots.`;
+  /* The answer: rewind to the strongest storm at its peak and fly in beside it. */
+  reveal(done = () => this.debrief()) {
+    const { app, stage, R } = this, solo = R.storms.length === 1, S = solo ? {} : scoreRound(R.storms, this.pick, this.call, false), w = R.storms[solo ? 0 : S.winner], v = kt5(w.peakV);
+    if (reducedMotion()) return done();
+    app.screen('reveal'); if (this.mode !== 'watch') this.bar(); stage.windows = []; stage.tracks = []; stage.setMarks([]); stage.setMode('sat'); stage.interactive = false; stage.sizeBoost = 1;
+    $('#panel').innerHTML = `<div class="who"><span class="badge" style="--c:${STORM[w.i]}">${w.letter}</span><span>${solo ? 'At its strongest' : S.hit ? 'Your pick was the strongest' : 'The strongest storm'}</span></div><h2>${esc(w.name)}</h2><div class="kt"><b>${v}</b><small>kt</small></div><div class="ct">${strength(w.peakV, R.basin.term)}</div>`;
+    app.settle(); $('#live').textContent = `${w.name} ${solo ? 'peaked' : 'was the strongest,'} at ${v} knots.`;
     // Dive from the map to a window seat beside the storm, then circle it slowly.
-    const top = w.track[w.peakHr], tall = stage.h > stage.w; stage.sunGoal = LOW_SUN;
-    stage.fly({ lon: top.lon, lat: top.lat, half: 3.7 * (w.size || 1), tilt: tall ? 0.98 : 1.13, head: -1.1, turn: 0.09, fy: tall ? -0.14 : 0.04 }, 2300);
-    let hr = stage.view.day * 24, t = 0, gone = false; const n = $('#panel .kt b'), next = () => { if (gone) return; gone = true; removeEventListener('pointerdown', next); removeEventListener('keydown', next); stage.sizeBoost = null; if (!this.over) this.debrief(); };
+    const top = w.track[w.peakHr], tall = stage.h > stage.w;
+    stage.beside({ lon: top.lon, lat: top.lat, size: w.size }, 2300, { tilt: tall ? 0.98 : 1.13, turn: 0.09, fy: tall ? -0.14 : 0.04 });
+    let hr = stage.view.day * 24, t = 0, gone = false; const n = $('#panel .kt b'), next = () => { if (gone) return; gone = true; removeEventListener('pointerdown', next); removeEventListener('keydown', next); stage.sizeBoost = null; if (!this.over) done(); };
     setTimeout(() => { if (!gone) { addEventListener('pointerdown', next); addEventListener('keydown', next); } }, 500);   // any tap or key moves on
     stage.onTick = (dt) => {
       t += dt; hr += (w.peakHr - hr) * (1 - Math.exp(-dt / 260)); stage.view.day = hr / 24; stage.storms = this.poses(hr);
@@ -339,8 +340,8 @@ export function summary(app, D) {
     <div id="ranks"></div></div>
     <div class="go"><button class="btn sg">${icon('share')}Share</button><button class="btn primary hm">${D.mode === 'daily' ? 'Done' : 'Play again'}</button></div>`;
   $('.sg').onclick = () => shareGame(stage, D); $('.hm').onclick = () => (D.mode === 'daily' ? app.home() : app.play(Game.season(app, D.game.basin)));
-  stage.night = 0; stage.storms = D.top ? [{ lat: 22, lon: -50, v: D.top.s.peakV, shear: 5, dir: 0.2, seed: D.top.s.look, cast: D.top.s.cast, clock: 10, size: D.top.s.size || 1 }] : [];
-  app.settle(); stage.fly({ lon: -50, lat: 21, half: 13 }, 1500); $('h2').focus({ preventScroll: true });
+  stage.storms = D.top ? [{ lat: 22, lon: -50, v: D.top.s.peakV, shear: 5, dir: 0.2, seed: D.top.s.look, cast: D.top.s.cast, clock: 10, size: D.top.s.size || 1 }] : [];
+  app.settle(); stage.beside({ lon: -50, lat: 22 }, 2400, { half: innerWidth < 900 ? 3.6 : 4.4, turn: 0.02, fy: innerWidth < 900 ? 0.18 : 0.05, dusk: true }); $('h2').focus({ preventScroll: true });
 }
 
 async function ranks(key, score, peak) {

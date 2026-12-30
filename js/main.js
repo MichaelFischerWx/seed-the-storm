@@ -1,5 +1,5 @@
 /* main.js — boot, screens, home. */
-import { Stage, SUN, DUSK, reducedMotion } from './stage.js';
+import { Stage, SUN, reducedMotion } from './stage.js';
 import { Game, summary } from './game.js';
 import { Lab } from './lab.js';
 import { openNotes, have, NOTES } from './notes.js';
@@ -15,7 +15,7 @@ const app = {
   stage: null, game: null,
   /* Swap screens: the CSS lays out the shell from data-screen alone. */
   screen(name) {
-    const st = this.stage; document.body.dataset.screen = name; st.onTick = null; st.onTap = null; st.windows = []; st.sizeBoost = null; st.sunGoal = SUN; st.orbit = false; st.goal.clouds = 1;
+    const st = this.stage; document.body.dataset.screen = name; st.onTick = null; st.onTap = null; st.windows = []; st.sizeBoost = null; st.sunGoal = SUN; st.orbit = false; st.goal.clouds = 1; st.goal.night = 0;
     for (const id of ['#panel', '#tools', '#bar']) { const e = $(id); if (id !== '#bar') e.replaceChildren(); e.scrollTop = 0; e.onclick = null; }
     $('#live').textContent = ''; $('#frame').replaceChildren();
   },
@@ -41,7 +41,7 @@ const app = {
     const hero = s.storms[0]; clearTimeout(this.dive); s.globe.lean(true);
     this.dive = setTimeout(() => s.globe.ready([hero]).then(() => {
       if (document.body.dataset.screen !== 'home' || s._ms > 40 || reducedMotion()) return;
-      s.sunGoal = DUSK; s.fly({ lon: hero.lon, lat: hero.lat, half: small ? 3.7 : 4.6, tilt: small ? 1.08 : 1.1, head: -0.95, turn: 0.022, fy: small ? 0.16 : 0.05 }, s.cam.R > s.h * 2 ? 2600 : 6000);
+      s.beside(hero, s.cam.R > s.h * 2 ? 2600 : 6000, { half: small ? 3.7 : 4.6, turn: 0.022, fy: small ? 0.16 : 0.05, dusk: true });
     }), this.been ? 0 : 1600); this.been = true;
     // Warm up round one once the page is quiet, unless the player asked to save data.
     clearTimeout(this.warm); if (!done && !(navigator.connection && navigator.connection.saveData)) this.warm = setTimeout(() => { if (!this.game) { this.ready = Game.daily(this); this.ready.prepare(0).catch(() => {}); } }, 2500);
