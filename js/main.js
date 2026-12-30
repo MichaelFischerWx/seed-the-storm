@@ -1,5 +1,5 @@
 /* main.js — boot, screens, home. */
-import { Stage } from './stage.js';
+import { Stage, SUN } from './stage.js';
 import { Game, summary } from './game.js';
 import { Lab } from './lab.js';
 import { openNotes, have, NOTES } from './notes.js';
@@ -15,7 +15,7 @@ const app = {
   stage: null, game: null,
   /* Swap screens: the CSS lays out the shell from data-screen alone. */
   screen(name) {
-    const st = this.stage; document.body.dataset.screen = name; st.onTick = null; st.onTap = null; st.windows = []; st.sizeBoost = null; st.goal.clouds = 1;
+    const st = this.stage; document.body.dataset.screen = name; st.onTick = null; st.onTap = null; st.windows = []; st.sizeBoost = null; st.sunGoal = SUN; st.goal.clouds = 1;
     for (const id of ['#panel', '#tools', '#bar']) { const e = $(id); if (id !== '#bar') e.replaceChildren(); e.scrollTop = 0; e.onclick = null; }
     $('#live').textContent = ''; $('#frame').replaceChildren();
   },

@@ -22,19 +22,21 @@ export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)'
 
 /* Rough GPU budget. Phones get fewer pixels per point; the adaptive quality
  * loop then trims further if frames still run long. */
+export const SUN = [-0.62, 0.42, 0.66];             // upper left and fairly high
 const MOBILE = matchMedia('(pointer: coarse)').matches;
 const MAX_DPR = MOBILE ? 1.75 : 1.5;
 
 export class Stage {
   constructor(sky, ink, marks) {
     this.globe = new Globe(sky); this.ink = ink; this.ctx = ink.getContext('2d'); this.marksEl = marks;
-    this.cam = { lon: -58, lat: 16, R: 300, x: 0, y: 0 };
+    this.cam = { lon: -58, lat: 16, R: 300, x: 0, y: 0, tilt: 0, head: 0, persp: 0, near: 0 };
     this.frame = { x: 0, y: 0, w: innerWidth, h: innerHeight };
     this.storms = []; this.tracks = []; this.marks = []; this.windows = [];
     this.view = { ir: 0, layer: 1, layerMix: 0, day: 0, clouds: 1, night: 0, dim: 1 };
     this.goal = { ir: 0, layer: 0, clouds: 1, night: 0, dim: 1 };
     this.wind = false; this.env = null; this.time = 40; this.parts = []; this.onTick = null; this.onTap = null;
     this.drift = 0; this.free = false; this.sizeBoost = null;
+    this.sun = [...SUN]; this.sunGoal = SUN;
     this._ms = 16; this._long = 0; this.cap = MAX_DPR; this._bind(); this.resize();
     addEventListener('resize', () => this.resize());
     this._last = performance.now();
@@ -59,8 +61,11 @@ export class Stage {
 
   // ---- camera --------------------------------------------------------------
   /* aim: { lon, lat, half } half = degrees from centre to the nearer frame edge,
-   *   or { points: [{lat,lon}], pad, min, max }, or { globe: k } for the whole disc. */
-  _solve(aim) {
+   *   or { points: [{lat,lon}], pad, min, max }, or { globe: k } for the whole disc.
+   *   tilt / head (radians) lean the camera toward the horizon and turn it, turn keeps
+   *   it circling (radians a second), fy moves the target up or down the frame. */
+  _solve(aim) { return { tilt: aim.tilt || 0, head: aim.head || 0, persp: aim.tilt ? 1 : 0, ...this._aimAt(aim) }; }
+  _aimAt(aim) {
     const f = this.frame, x = f.x + f.w / 2, y = f.y + f.h / 2;
     if (aim.globe) return { lon: aim.lon, lat: aim.lat, R: Math.min(f.w, f.h) * 0.5 * aim.globe, x: x + (aim.dx || 0) * f.w, y: y + (aim.dy || 0) * f.h };
     if (aim.points) {
@@ -73,11 +78,11 @@ export class Stage {
       const deg = R * RAD; R = Math.max(aim.min || 3, Math.min(aim.max || 30, deg)) / RAD;
       return { lon, lat: Math.max(2, Math.min(50, lat)), R, x, y };
     }
-    return { lon: aim.lon, lat: aim.lat, R: Math.min(f.w, f.h * 1.35) / 2 / Math.sin(aim.half * RAD), x, y };
+    return { lon: aim.lon, lat: aim.lat, R: Math.min(f.w, f.h * 1.35) / 2 / Math.sin(aim.half * RAD), x, y: y + (aim.fy || 0) * f.h };
   }
   fly(aim, ms = 1400) {
     this.aim = aim; this.free = false; const to = this._solve(aim);
-    if (ms <= 0 || reducedMotion() || !this._drawn) { Object.assign(this.cam, to); this.trip = null; this.parts = []; return; }
+    if (ms <= 0 || reducedMotion() || !this._drawn) { Object.assign(this.cam, to); this._lens(); this.trip = null; this.parts = []; return; }
     const from = { ...this.cam }, dl = wrap(to.lon - from.lon);
     const far = Math.min(1, (Math.abs(dl) + Math.abs(to.lat - from.lat)) / 90);
     this.trip = { t: 0, ms: ms * (1 + far * 0.6), from, to, dl, dip: far };
@@ -89,9 +94,13 @@ export class Stage {
       c.lon = wrap(T.from.lon + T.dl * k); c.lat = lerp(T.from.lat, T.to.lat, k);
       const pull = 1 - 0.55 * T.dip * Math.sin(Math.PI * k);                     // pull back to space on long hops
       c.R = Math.exp(lerp(Math.log(T.from.R), Math.log(T.to.R), k)) * pull; c.x = lerp(T.from.x, T.to.x, k); c.y = lerp(T.from.y, T.to.y, k);
+      c.tilt = lerp(T.from.tilt, T.to.tilt, k); c.head = lerp(T.from.head, T.to.head, k); c.persp = lerp(T.from.persp, T.to.persp, k);
       if (T.t >= 1) this.trip = null;
-    } else if (this.drift && !reducedMotion()) c.lon = wrap(c.lon + (this.drift * dt) / 1000);
+    } else if (c.tilt && this.aim && this.aim.turn) c.head += (this.aim.turn * dt) / 1000;
+    else if (this.drift && !reducedMotion()) c.lon = wrap(c.lon + (this.drift * dt) / 1000);
   }
+  /* A steady field of view: the closer the map, the nearer the camera. */
+  _lens() { const c = this.cam; c.near = c.persp ? (c.persp * c.R) / Math.max(this.w, this.h) : 0; }
   px(lat, lon) { return project(this.cam, lon, lat); }
   get degPx() { return this.cam.R * RAD; }
 
@@ -103,6 +112,7 @@ export class Stage {
       const p = P.get(e.pointerId); if (!p) return; const q = local(e), dx = q.x - p.x, dy = q.y - p.y; P.set(e.pointerId, q);
       moved += Math.abs(dx) + Math.abs(dy);
       if (!this.interactive || moved < 5) return;
+      if (this.cam.tilt) return;
       if (P.size === 2) {
         const [a, b] = [...P.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (pinch) this.zoom(d / pinch); pinch = d;
       } else { this.trip = null; this.free = true; const k = 1 / this.degPx; this.cam.lon = wrap(this.cam.lon - (dx * k) / Math.max(0.4, Math.cos(this.cam.lat * RAD))); this.cam.lat = Math.max(-5, Math.min(58, this.cam.lat + dy * k)); this.parts = []; }
@@ -129,10 +139,11 @@ export class Stage {
     const raw = now - this._last; this._last = now; if (document.hidden || this.paused) return;
     const dt = Math.min(110, raw), v = this.view, g = this.goal;
     if (this.onTick) this.onTick(dt);
-    this._camera(dt);
+    this._camera(dt); this._lens();
     this.time += (dt / 1000) * (this.timeRate == null ? 1 : this.timeRate);
     const k = 1 - Math.exp(-dt / 160);
     for (const p of ['ir', 'clouds', 'night', 'dim']) v[p] = Math.abs(g[p] - v[p]) < 0.002 ? g[p] : lerp(v[p], g[p], k);
+    v.sun = this.sun = this.sun.map((x, i) => lerp(x, this.sunGoal[i], k * 0.3));
     if (g.layer && g.layer !== v.layer) { v.layerMix = lerp(v.layerMix, 0, k * 1.6); if (v.layerMix < 0.06) v.layer = g.layer; } else v.layerMix = lerp(v.layerMix, g.layer ? 1 : 0, k);
     for (const s of this.storms) s.clock = (s.clock == null ? (s.seed || 0) * 20 : s.clock) + spinRate(s.v) * (dt / 1000) * (reducedMotion() ? 0.25 : 1);
 

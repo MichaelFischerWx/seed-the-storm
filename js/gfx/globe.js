@@ -10,31 +10,35 @@ import { PLATES } from './plates.js';
 
 const RAD = Math.PI / 180;
 export const NOISE_SIZE = 512;
+const TALL = (17 / 6371) * 2.2;             // height of the coldest tops, stretched so the relief reads
 const PLATE = 512, SKY = [4096, 1600];
 
-/* Orthographic camera basis at (lon, lat): east, north, out. */
-export function basis(lon, lat) {
-  const a = lon * RAD, b = lat * RAD, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
-  return { e: [-sa, ca, 0], n: [-sb * ca, -sb * sa, cb], o: [cb * ca, cb * sa, sb] };
+/* Camera axes at (lon, lat): right, up, out. With no heading, right is east and up is north. */
+export function basis(lon, lat, head = 0) {
+  const a = lon * RAD, b = lat * RAD, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b), o = [cb * ca, cb * sa, sb];
+  let e = [-sa, ca, 0], n = [-sb * ca, -sb * sa, cb];
+  if (head) { const c = Math.cos(head), s = Math.sin(head); [e, n] = [e.map((x, k) => c * x - s * n[k]), e.map((x, k) => s * x + c * n[k])]; }
+  return { e, n, o };
 }
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
-/* cam: { lon, lat, R (css px), x, y (css px, where the camera points) } */
-export function project(cam, lon, lat) {
-  const B = basis(cam.lon, cam.lat), P = basis(lon, lat).o;
-  return { x: cam.x + dot(P, B.e) * cam.R, y: cam.y - dot(P, B.n) * cam.R, z: dot(P, B.o) };
-}
+/* cam: { lon, lat, R (css px), x, y (css px, where the camera points),
+ *        tilt (radians from straight down), head (radians, clockwise from north), near (1 / distance to the aim point, in Earth radii) } */
+export function project(cam, lon, lat) { return projector(cam)(lon, lat, {}); }
 export function projector(cam) {            // hoisted basis, for hot loops
-  const B = basis(cam.lon, cam.lat), { e, n, o } = B, { x, y, R } = cam;
+  const { e, n, o } = basis(cam.lon, cam.lat, cam.head), { x, y, R } = cam, tilt = cam.tilt || 0, k = cam.near || 0, ct = Math.cos(tilt), st = Math.sin(tilt);
   return (lon, lat, out) => {
     const a = lon * RAD, b = lat * RAD, cb = Math.cos(b), X = cb * Math.cos(a), Y = cb * Math.sin(a), Z = Math.sin(b);
-    out.x = x + (X * e[0] + Y * e[1]) * R;
-    out.y = y - (X * n[0] + Y * n[1] + Z * n[2]) * R;
-    out.z = X * o[0] + Y * o[1] + Z * o[2];
+    const u = X * e[0] + Y * e[1] + Z * e[2], v = X * n[0] + Y * n[1] + Z * n[2], w = X * o[0] + Y * o[1] + Z * o[2];
+    if (!tilt && !k) { out.x = x + u * R; out.y = y - v * R; out.z = w; return out; }
+    const f = 1 - k * (ct * (w - 1) - st * v), vy = -st - k * v, vz = ct + k * (1 - w);
+    out.x = x + (u * R) / f; out.y = y - ((ct * v + st * (w - 1)) * R) / f;
+    out.z = (-k * u * u + v * vy + w * vz) / Math.hypot(k * u, vy, vz);        // cosine between straight up and the camera
     return out;
   };
 }
-export function unproject(cam, px, py) {
+export function unproject(cam, px, py) {   // straight-down views only
+  if (cam.tilt || cam.near) return null;
   const u = (px - cam.x) / cam.R, v = (cam.y - py) / cam.R, r2 = u * u + v * v;
   if (r2 > 1) return null;
   const w = Math.sqrt(1 - r2), { e, n, o } = basis(cam.lon, cam.lat);
@@ -110,7 +114,14 @@ export class Globe {
     this.tPlates = this._tex(gl.TEXTURE_2D_ARRAY, gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR, gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE);
     gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 10, gl.RG8, PLATE, PLATE, PLATES.length);
     this.tSky = one(px(0, 0, 0)); this.tDetail = one(px(128, 0, 0)); this._want = new Set(); this.have = new Set();
-    this.envDays = 0; this.fbo = null; this.fw = this.fh = 0;
+    this.pCloudT = this.pShadeT = this._leaning = null; this.envDays = 0; this.fbo = null; this.fw = this.fh = 0;
+  }
+
+  /* The leaning camera has its own build of both passes, so the map never pays for it. */
+  lean(start) {                              // start: compile in the background, ready for when it is wanted
+    if (this.pShadeT || this.lost) return;
+    const raw = this._leaning || (this._leaning = [CLOUD, SHADE].map((s) => this._program(s.replace('#version 300 es', '#version 300 es\n#define TILT'))));
+    if (!start) { [this.pCloudT, this.pShadeT] = raw.map((p) => this._finish(p)); this._leaning = null; }
   }
 
   _fbo(w, h) {
@@ -204,10 +215,13 @@ export class Globe {
     const d = this.dpr, q = Math.min(1, (o.quality || 1) * this.quality);
     const X = Math.round(rect.x * d), W = Math.round(rect.w * d), Hh = Math.round(rect.h * d), Y = this.canvas.height - Math.round(rect.y * d) - Hh;
     if (W < 2 || Hh < 2) return;
-    const cw = Math.ceil(W * q), ch = Math.ceil(Hh * q);
+    const vx = (cam.x - rect.x) * d, vy = (rect.h - (cam.y - rect.y)) * d, R = cam.R * d, tilt = cam.tilt || 0, near = cam.near || 0, T = tilt > 1e-3 || near > 1e-3;
+    if (T) this.lean();
+    // Seen at a slant, tall cloud is drawn from field just below the picture, so allow a margin there.
+    const tall = TALL * Math.min(1, tilt * 4), foot = T ? Math.ceil(Math.min(Hh * 0.25, tall * Math.sin(tilt) * R * 2)) : 0;
+    const cw = Math.ceil(W * q), ch = Math.ceil((Hh + foot) * q);
     this._fbo(cw, ch);
-    const vx = (cam.x - rect.x) * d, vy = (rect.h - (cam.y - rect.y)) * d, R = cam.R * d;
-    const B = basis(cam.lon, cam.lat), M = [...B.e, ...B.n, ...B.o];
+    const B = basis(cam.lon, cam.lat, cam.head), M = [...B.e, ...B.n, ...B.o];
     const bind = (unit, target, t, loc) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(target, t); gl.uniform1i(loc, unit); };
     const day = this.envDays ? (Math.min(this.envDays - 1, Math.max(0, o.day || 0)) + 0.5) / this.envDays : 0.5;
     const time = o.time == null ? this.time : o.time;
@@ -215,9 +229,9 @@ export class Globe {
     if (this._mips) { this._mips = false; gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tPlates); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); }
 
     // --- clouds into the half-float field
-    let { p, u } = this.pCloud; gl.useProgram(p); gl.disable(gl.BLEND);
+    let { p, u } = T ? this.pCloudT : this.pCloud; gl.useProgram(p); gl.disable(gl.BLEND);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo); gl.viewport(0, 0, cw, ch);
-    gl.uniform4f(u.uView, vx * q, vy * q, R * q, d * q); gl.uniformMatrix3fv(u.uRot, false, M); gl.uniform2f(u.uOrg, 0, 0);
+    gl.uniform4f(u.uView, vx * q, (vy + foot) * q, R * q, d * q); if (T) gl.uniform4f(u.uTilt, Math.cos(tilt), Math.sin(tilt), near, tall); gl.uniformMatrix3fv(u.uRot, false, M); gl.uniform2f(u.uOrg, 0, 0);
     bind(0, gl.TEXTURE_2D, this.tNoise, u.uNoise); bind(1, gl.TEXTURE_3D, this.tEnv, u.uEnv); bind(2, gl.TEXTURE_2D, this.tCoast, u.uCoast); bind(7, gl.TEXTURE_3D, this.tAir, u.uAir); bind(3, gl.TEXTURE_2D, this.tSky, u.uSky); bind(4, gl.TEXTURE_2D_ARRAY, this.tPlates, u.uPlates); bind(5, gl.TEXTURE_2D, this.tDetail, u.uDetail);
     gl.uniform4f(u.uEnvT, day, this.envDays ? 1 : 0, 0, 0); gl.uniform1f(u.uTime, time); gl.uniform1f(u.uClouds, (o.clouds == null ? 1 : o.clouds) * (1 - 0.92 * (o.layer ? o.layerMix || 0 : 0)));
     const ss = (o.storms || []).filter((s) => { const P = basis(s.lon, s.lat); s._b = P; return (s.life == null || s.life > 0.004) && dot(P.o, B.o) > -0.2; }).slice(0, MAX_STORMS);
@@ -238,20 +252,21 @@ export class Globe {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     // --- light it
-    ({ p, u } = this.pShade); gl.useProgram(p);
+    ({ p, u } = T ? this.pShadeT : this.pShade); gl.useProgram(p);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(X, Y, W, Hh);
     gl.enable(gl.SCISSOR_TEST); gl.scissor(X, Y, W, Hh);
     if (o.round) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); }
-    gl.uniform4f(u.uView, vx, vy, R, d); gl.uniformMatrix3fv(u.uRot, false, M); gl.uniform2f(u.uOrg, X, Y);
+    gl.uniform4f(u.uView, vx, vy, R, d); if (T) gl.uniform4f(u.uTilt, Math.cos(tilt), Math.sin(tilt), near, tall); gl.uniformMatrix3fv(u.uRot, false, M); gl.uniform2f(u.uOrg, X, Y);
     bind(0, gl.TEXTURE_2D, this.tNoise, u.uNoise); bind(1, gl.TEXTURE_3D, this.tEnv, u.uEnv); bind(2, gl.TEXTURE_2D, this.tCoast, u.uCoast); bind(7, gl.TEXTURE_3D, this.tAir, u.uAir);
     bind(3, gl.TEXTURE_2D, this.tCloud, u.uCloud); bind(4, gl.TEXTURE_2D, this.tDay, u.uDay); bind(5, gl.TEXTURE_2D, this.tNight, u.uNight); bind(6, gl.TEXTURE_2D, this.tMpi, u.uMpi);
     gl.uniform4f(u.uEnvT, day, this.envDays ? 1 : 0, 0, 0);
-    gl.uniform2f(u.uCloudRes, cw, ch); gl.uniform2f(u.uCloudOrg, 0, 0); gl.uniform1f(u.uCloudScale, q);
+    gl.uniform2f(u.uCloudRes, cw, ch); gl.uniform2f(u.uCloudOrg, 0, foot * q); gl.uniform1f(u.uCloudScale, q);
     gl.uniform1f(u.uIR, o.ir || 0); gl.uniform1f(u.uLayer, o.layer || 0); gl.uniform1f(u.uLayerMix, o.layerMix || 0);
     gl.uniform1f(u.uDim, o.dim == null ? 1 : o.dim); gl.uniform1f(u.uGrid, o.grid || 0); gl.uniform1f(u.uRound, (o.round || 0) * d);
     gl.uniform1f(u.uFade, o.fade == null ? 1 : o.fade); gl.uniform1f(u.uNightAmt, o.night || 0); gl.uniform1f(u.uTime, time);
     gl.uniform2f(u.uSize, W, Hh);
-    const s = o.sun || [-0.62, 0.42, 0.66], m = Math.hypot(...s); gl.uniform3f(u.uSun, s[0] / m, s[1] / m, s[2] / m);
+    const s = o.sun || [-0.62, 0.42, 0.66], m = Math.hypot(...s), hc = Math.cos(cam.head || 0), hs = Math.sin(cam.head || 0);
+    gl.uniform3f(u.uSun, (hc * s[0] - hs * s[1]) / m, (hs * s[0] + hc * s[1]) / m, s[2] / m);   // the sun stays put when the camera turns
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);
   }

@@ -154,7 +154,7 @@ export class Game {
   // ---- 2. the race -----------------------------------------------------------
   race(opts = {}) {
     const { app, stage, R } = this, { storms, basin, F } = R, solo = storms.length === 1;
-    if (!solo) this.prepare2(); app.screen('race'); stage.setMode('sat'); stage.wind = false;
+    if (!solo) this.prepare2(); stage.globe.lean(true); app.screen('race'); stage.setMode('sat'); stage.wind = false;
     const life = Math.max(...storms.map((s) => s.track.length - 1)), lastPeak = Math.max(...storms.map((s) => s.peakHr));
     const end = Math.min(RACE_DAYS * 24, Math.max(lastPeak + 30, Math.min(life + 6, lastPeak + 96)));
     $('#panel').innerHTML = `<div class="lanes n${storms.length}">${storms.map((s, i) => `<div class="lane ${i === this.pick && !solo ? 'mine' : ''}" data-i="${i}" style="--c:${STORM[s.i]}"><div class="win"></div>
@@ -205,12 +205,14 @@ export class Game {
     app.screen('reveal'); this.bar(); stage.windows = []; stage.tracks = []; stage.setMarks([]); stage.setMode('sat'); stage.interactive = false; stage.sizeBoost = 1;
     $('#panel').innerHTML = `<div class="who"><span class="badge" style="--c:${STORM[w.i]}">${w.letter}</span><span>${S.hit ? 'Your pick was the strongest' : 'The strongest storm'}</span></div><h2>${esc(w.name)}</h2><div class="kt"><b>${v}</b><small>kt</small></div><div class="ct">${strength(w.peakV, R.basin.term)}</div>`;
     app.settle(); $('#live').textContent = `${w.name} was the strongest, at ${v} knots.`;
-    stage.fly({ lon: w.track[w.peakHr].lon, lat: w.track[w.peakHr].lat, half: 5.2 }, 1900);
+    // Dive from the map to a window seat beside the storm, then circle it slowly.
+    const top = w.track[w.peakHr], tall = stage.h > stage.w; stage.sunGoal = [-0.75, 0.45, 0.42];
+    stage.fly({ lon: top.lon, lat: top.lat, half: 3.7 * (w.size || 1), tilt: tall ? 0.98 : 1.13, head: -1.1, turn: 0.09, fy: tall ? -0.14 : 0.04 }, 2300);
     let hr = stage.view.day * 24, t = 0, gone = false; const n = $('#panel .kt b'), next = () => { if (gone) return; gone = true; removeEventListener('pointerdown', next); removeEventListener('keydown', next); stage.sizeBoost = null; if (!this.over) this.debrief(); };
     setTimeout(() => { if (!gone) { addEventListener('pointerdown', next); addEventListener('keydown', next); } }, 500);   // any tap or key moves on
     stage.onTick = (dt) => {
       t += dt; hr += (w.peakHr - hr) * (1 - Math.exp(-dt / 260)); stage.view.day = hr / 24; stage.storms = this.poses(hr);
-      const k = Math.min(1, Math.max(0, (t - 500) / 1500)); n.textContent = kt5(v * (1 - (1 - k) ** 3)); if (t > 4600) next();
+      const k = Math.min(1, Math.max(0, (t - 500) / 1500)); n.textContent = kt5(v * (1 - (1 - k) ** 3)); if (t > 5600) next();
     };
   }
 
