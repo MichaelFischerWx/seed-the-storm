@@ -211,23 +211,36 @@ export class Game {
     this.airtime = speed > 1 ? 2300 : 3600; cue(e.t, e.d, e.s); const m = this.mk[e.i].el; m.classList.remove('ping'); void m.offsetWidth; m.classList.add('ping');
   }
 
-  /* The answer: rewind to the strongest storm at its peak and fly in beside it. */
+  /* The answer: rewind to the strongest storm at its peak and fly in beside it while
+   * the wind counts up. Each storm drops out as the count passes its peak, and only
+   * when one is left does its name appear. */
   reveal(done = () => this.debrief()) {
     const { app, stage, R } = this, solo = R.storms.length === 1, S = solo ? {} : scoreRound(R.storms, this.pick, this.call, false), w = R.storms[solo ? 0 : S.winner], v = kt5(w.peakV);
     if (reducedMotion()) return done();
     app.screen('reveal'); if (this.mode !== 'watch') this.bar(); stage.windows = []; stage.tracks = []; stage.setMarks([]); stage.setMode('sat'); stage.interactive = false; stage.sizeBoost = 1;
-    $('#panel').innerHTML = `<div class="who"><span class="badge" style="--c:${STORM[w.i]}">${w.letter}</span><span>${solo ? 'At its strongest' : S.hit ? (S.tied ? 'Your pick tied for the strongest' : 'Your pick was the strongest') : 'The strongest storm'}</span></div><h2>${esc(w.name)}</h2><div class="kt"><b>35</b><small>kt</small></div><div class="ct">${strength(35, R.basin.term)}</div>${solo || S.hit ? '' : `<p class="yours"><span class="badge" style="--c:${STORM[this.pick]}">${R.storms[this.pick].letter}</span>You picked ${esc(R.storms[this.pick].name)}: ${S.mine} kt</p>`}`;
-    app.settle(); $('#live').textContent = `${w.name} ${solo ? 'peaked' : 'was the strongest,'} at ${v} knots.`;
+    const LEFT = ['', 'One', 'Two', 'Three', 'Four'], peak = R.storms.map((s) => kt5(s.peakV)), badge = `<span class="badge" style="--c:${STORM[w.i]}">${w.letter}</span>`;
+    $('#panel').innerHTML = `<div class="who">${solo ? `${badge}<span>At its strongest</span>` : '<span>Four still climbing</span>'}</div><div class="ttl${solo ? ' on' : ''}"><h2>${esc(w.name)}</h2></div><div class="kt"><b>35</b><small>kt</small></div><div class="ct"><span>${strength(35, R.basin.term)}</span></div>${solo ? '' : `<div class="four" aria-hidden="true">${R.storms.map((s, i) => `<span class="fst"><span class="badge" style="--c:${STORM[i]}">${s.letter}</span>${i === this.pick ? '<i>Your pick</i>' : ''}<b>${peak[i]}</b></span>`).join('')}</div>`}`;
+    app.settle(); let named = false, left = 4; const chips = $$('#panel .four .fst');
+    const name = () => {
+      named = true; $('#live').textContent = `${w.name} ${solo ? 'peaked' : 'was the strongest,'} at ${v} knots.`; if (solo) return;
+      $('#panel .who').innerHTML = `${badge}<span>${S.hit ? (S.tied ? 'Your pick tied for the strongest' : 'Your pick was the strongest') : 'The strongest storm'}</span>`;
+      $('#panel .ttl').classList.add('on'); chips.forEach((c, i) => c.classList.add(peak[i] === v ? 'last' : 'fell'));
+    };
+    if (solo) name();
     // Dive from the map to a window seat beside the storm, then circle it slowly.
     const top = w.track[w.peakHr], tall = stage.h > stage.w;
     stage.beside({ lon: top.lon, lat: top.lat, size: w.size }, 2300, { tilt: tall ? 0.98 : 1.13, turn: 0.09, fy: tall ? -0.14 : 0.04 });
-    let hr = stage.view.day * 24, t = 0, gone = false, said = 35; const n = $('#panel .kt b'), word = $('#panel .ct'), yours = $('#panel .yours'), next = () => { if (gone) return; gone = true; removeEventListener('pointerdown', next); removeEventListener('keydown', next); stage.sizeBoost = null; if (!this.over) done(); };
+    let hr = stage.view.day * 24, t = 0, gone = false, said = 35; const n = $('#panel .kt b'), word = $('#panel .ct span'), climb = solo ? 1500 : 2900, next = () => { if (gone) return; gone = true; removeEventListener('pointerdown', next); removeEventListener('keydown', next); stage.sizeBoost = null; if (!this.over) done(); };
     setTimeout(() => { if (!gone) { addEventListener('pointerdown', next); addEventListener('keydown', next); } }, 500);   // any tap or key moves on
     stage.onTick = (dt) => {
       t += dt; hr += (w.peakHr - hr) * (1 - Math.exp(-dt / 260)); stage.view.day = hr / 24; stage.storms = this.poses(hr);
-      const k = Math.min(1, Math.max(0, (t - 500) / 1500)); const now = kt5(35 + (v - 35) * (1 - (1 - k) ** 3));
-      if (now !== said) { const c = catIndex(now); n.textContent = now; if (c !== catIndex(said)) { word.textContent = strength(now, R.basin.term); n.style.color = CAT[c]; word.classList.remove('hit'); void word.offsetWidth; word.classList.add('hit'); } said = now; }
-      if (k === 1 && yours) yours.classList.add('on'); if (t > 5800) next();
+      const k = Math.min(1, Math.max(0, (t - 600) / climb)); const now = kt5(35 + (v - 35) * (1 - (1 - k) ** (solo ? 3 : 1.7)));
+      if (now !== said) { const c = catIndex(now); n.textContent = now; if (c !== catIndex(said)) { word.textContent = strength(now, R.basin.term); n.style.color = CAT[c]; word.animate([{ transform: 'scale(1.16)' }, { transform: 'none' }], { duration: 450, easing: 'cubic-bezier(.2, .8, .3, 1)' }); } said = now; }
+      if (!named) {
+        chips.forEach((c, i) => { if (now > peak[i] && !c.classList.contains('fell')) { c.classList.add('fell'); left--; } });
+        const m = `${LEFT[left]} still climbing`, h = $('#panel .who span'); if (left > 1 && h.textContent !== m) h.textContent = m; if (left < 2 || k === 1) name();
+      }
+      if (t > (solo ? 5800 : 7400)) next();
     };
   }
 
