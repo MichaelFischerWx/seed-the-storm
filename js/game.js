@@ -432,7 +432,7 @@ function trackChart(app, D, hero) {
       const P = all.flatMap((s) => s.pts.filter((p, k) => k % 12 === 0 && p.v >= 34)), ref = log[0].storms[0].at.lon, x = P.map((p) => ((((p.lon - ref) % 360) + 540) % 360) - 180).sort((p, q) => p - q), y = P.map((p) => p.lat).sort((p, q) => p - q), at = (a, f) => a[Math.round((a.length - 1) * f)];
       stage.fly({ points: [[0.02, 0.02], [0.02, 0.94], [0.98, 0.02], [0.98, 0.94]].map(([a, b]) => ({ lon: ref + at(x, a), lat: at(y, b) })).concat(all.filter((s) => s.win).map((s) => s.at)), pad: innerWidth < 900 ? 30 : 60, min: 3, max: 16, floor: at(y, 0) - 6, sag: 0.4 }, 2200);
     }
-    else { stage.fly({ globe: 0.96, lat: 18, lon: D.top ? D.top.s.track[D.top.s.peakHr].lon : BASINS[log[0].basin].view[0] }, 2200); stage.drift = -5; }
+    else { stage.fly({ globe: 0.96, lat: 18, lon: all.reduce((p, q) => (q.v > p.v ? q : p)).at.lon }, 2200); stage.drift = -5; }
   };
 }
 

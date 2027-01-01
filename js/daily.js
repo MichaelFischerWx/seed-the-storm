@@ -125,7 +125,7 @@ export class Daily extends Game {
   // ---- 3. the answer: every spot on the map ------------------------------------
   answer(again = false) {
     const { app, stage, R, mine } = this, { rival, top, field, basin } = R, all = [mine, rival, top].filter(Boolean), gap = tenth(mine.ace - rival.ace), most = Math.max(mine.ace, field.best ? field.best.ace : 0, 1);
-    app.screen('plant'); this.bar(); stage.windows = []; stage.storms = []; stage.interactive = true; stage.free = false; stage.goal.clouds = 0.5; stage.view.day = 0; this.dayTo = 0;
+    app.screen('plant'); this.bar(); stage.windows = []; stage.storms = []; stage.interactive = true; stage.free = false; stage.setMode('sat'); stage.wind = false; stage.goal.clouds = 0.5; stage.view.day = 0; this.dayTo = 0;
     const last = this.i === this.rounds.length - 1, head = !top ? `Nothing on the map beat ${mine.name}` : gap > 0 ? `${mine.name} beat the rival by ${ACE(gap)}` : gap < 0 ? `The rival beat ${mine.name} by ${ACE(-gap)}` : `${mine.name} tied the rival`;
     $('#panel').innerHTML = `<div class="head"><h2 tabindex="-1">${esc(head)}</h2><p class="sub">${top ? `${mine.name} did better than ${R.beat}% of the ${field.spots.length} spots on the map.` : `We tried ${field.spots.length} spots, and yours was better than all of them.`} Tap any dot to see its storm.</p></div>
       <div class="aces" role="group" aria-label="ACE">${all.map((s, k) => `<button data-k="${k}" style="--c:${STORM[s.i]}"><span class="badge">${s.letter}</span><span class="nm">${s === mine ? `${esc(mine.name)}<em>You</em>` : s === rival ? 'The rival' : 'The best spot'}</span><span class="bar"><i style="width:${(100 * s.ace) / most}%"></i></span><b>${ACE(s.ace)}</b></button>`).join('')}</div>
