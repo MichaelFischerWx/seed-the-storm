@@ -217,7 +217,21 @@ export class Stage {
   _draw(dt) {
     const c = this.ctx, d = this.di; c.restore(); c.save(); c.setTransform(d, 0, 0, d, 0, 0); this._hole(c);
     c.clearRect(0, 0, this.w, this.h); if (this.cam.tilt > 0.35) return;               // lines, streaks and badges belong to the map, not to the window seat
-    this._lines(c); this._ties(c); if (this.wind && this.env && !(this.trip && this.trip.dip > 0.2)) this._streaks(dt);   // hidden only while the camera flies far
+    if (this.dots) this._dots(c); if (this.zone) this._zone(c); this._lines(c); this._ties(c); if (this.wind && this.env && !(this.trip && this.trip.dip > 0.2)) this._streaks(dt);   // hidden only while the camera flies far
+  }
+  /* dots: { list: [{ lat, lon, k: 0..1, color }], shown, step } — one per spot on the map, its
+   * size and color saying how much a storm made from there. */
+  _dots(c) {
+    const D = this.dots, pj = projector(this.cam), a = {}, r = Math.min(13, this.degPx * D.step * 0.5), n = Math.min(D.list.length, D.shown);
+    for (let i = 0; i < n; i++) {
+      const p = D.list[i]; pj(p.lon, p.lat, a); if (a.z < 0.1 || a.x < -20 || a.x > this.w + 20 || a.y < -20 || a.y > this.h + 20) continue;
+      const pop = Math.min(1, (D.shown - i) / 60), g = pop < 1 ? 1 + 0.9 * Math.sin(pop * Math.PI) : 1; c.globalAlpha = Math.min(1, pop * 2) * (0.62 + 0.38 * p.k); c.fillStyle = p.color; c.beginPath(); c.arc(a.x, a.y, Math.max(1.2, r * (0.34 + 0.62 * Math.sqrt(p.k)) * g), 0, 7); c.fill();
+    } c.globalAlpha = 1;
+  }
+  /* zone: { box: [south, north, west, east], note } — the waters a storm may start in. */
+  _zone(c) {
+    const [s, n, w, e] = this.zone.box, pj = projector(this.cam), a = {}, P = []; for (let k = 0; k <= 80; k++) { const side = Math.min(3, Math.floor(k / 20)), t = (k - side * 20) / 20; P.push([[s, w + (e - w) * t], [s + (n - s) * t, e], [n, e - (e - w) * t], [n - (n - s) * t, w]][side]); }
+    c.beginPath(); for (const [lat, lon] of P) { pj(lon, lat, a); if (a.z > 0) c.lineTo(a.x, a.y); } c.closePath(); c.setLineDash([7, 6]); c.strokeStyle = '#04101c99'; c.lineWidth = 4; c.stroke(); c.strokeStyle = '#ffffffb8'; c.lineWidth = 1.6; c.stroke(); c.setLineDash([]);
   }
   _lines(c) {
     const pj = projector(this.cam), a = {}, b = {};
@@ -235,7 +249,7 @@ export class Stage {
           on = true; if (i === n - 1) break;
         } if (on) c.stroke();
       } else { line(); c.stroke(); } c.setLineDash([]);
-      if (t.ticks) for (let h = 24; h < n; h += 24) { const p = t.pts[h]; pj(p.lon, p.lat, a); if (a.z < 0) continue; c.beginPath(); c.arc(a.x, a.y, t.labels ? 9 : 3, 0, 7); c.fillStyle = t.labels ? '#0a1824' : t.color; c.fill(); if (t.labels) { c.lineWidth = 1.5; c.stroke(); c.fillStyle = '#fff'; c.font = '700 11px Archivo, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(h / 24, a.x, a.y + 0.5); } }
+      let bx = -99, by = -99; if (t.ticks) for (let h = 24; h < n; h += 24) { const p = t.pts[h]; pj(p.lon, p.lat, a); if (a.z < 0) continue; const num = t.labels && Math.hypot(a.x - bx, a.y - by) > 17; if (num) { bx = a.x; by = a.y; } c.beginPath(); c.arc(a.x, a.y, num ? 9 : 3, 0, 7); c.fillStyle = num ? '#0a1824' : t.color; c.fill(); if (num) { c.lineWidth = 1.5; c.stroke(); c.fillStyle = '#fff'; c.font = '700 11px Archivo, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(h / 24, a.x, a.y + 0.5); } }
       c.globalAlpha = 1;
     }
     if (!this.tracks.some((t) => t.labels || t.shade)) this._clear(c);
@@ -330,12 +344,14 @@ export class Stage {
     c.clearRect(r.left, r.top, r.width, r.height); c.beginPath(); c.rect(0, 0, this.w, this.h); c.rect(r.left, r.top, r.width, r.height); c.clip('evenodd');
   }
 
-  /* marks: [{ el, lat, lon, dx, dy }] — DOM pinned to the globe. */
+  /* far: stand further off than the rest. loud: a label that is never hidden.
+   * marks: [{ el, lat, lon, dx, dy, far, loud }] — DOM pinned to the globe. */
   _place() {
     const f = this.frame, badge = this.w < 900 ? 24 : 28;
     // Badges stand clear of the cloud they name: further out as the storm fills more of the screen.
-    const off = Math.max(badge * 0.72, Math.min(this.w < 900 ? 34 : 62, this.degPx * 2.1)); this.marksEl.style.setProperty('--d', `${off.toFixed(1)}px`);
+    const base = (this.far || 1) * Math.max(badge * 0.72, Math.min(this.w < 900 ? 34 : 62, this.degPx * 2.1)); this.marksEl.style.setProperty('--d', `${base.toFixed(1)}px`);
     for (const [mi, m] of this.marks.entries()) {
+      const off = base * (m.far || 1); if (m.far !== m.was) { m.was = m.far; m.el.style.setProperty('--d', `calc(${m.far} * ${base.toFixed(1)}px)`); if (!m.far) m.el.style.removeProperty('--d'); }
       const p = m.xy ? m.xy() || { x: -999, y: -999, z: 0 } : this.px(m.lat, m.lon, m.up), out = p.z < 0.12 || p.x < f.x - 4 || p.x > f.x + f.w + 4 || p.y < f.y - 4 || p.y > f.y + f.h + 4 || (!!m.name && !m.tag && this.cam.tilt > 0.35) || (this.w < 900 && !!m.name && !m.tag && (p.y - off < f.y - 12 || p.x - off < 9));
       m.el.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px)`;
       m.el.classList.toggle('off', out && !m.always);
@@ -349,7 +365,7 @@ export class Stage {
         + covers(q) * 2
         + this.marks.filter((q, k) => q !== m && q.box && !q.mute && (!m.tag || k < mi) && Math.abs(q.box.y - cy) < (m.tag ? 23 : 18) && Math.abs(q.box.x - cx) < q.box.w + w).length; };
       let best = sides[0], low = 99; sides.forEach((q, k) => { const c = cost(q, k); if (c < low) { low = c; best = q; } });
-      m.box = { x: best[1], y: best[2], w }; const mute = m.tag ? low > 0.65 : covers(best) > 0; if (m.mute !== mute && (mute || m.mute !== undefined)) { m.mute = mute; m.name.style.visibility = m.mute ? 'hidden' : ''; }   // a crowded map keeps the strongest names, and no name lies under another storm's badge
+      m.box = { x: best[1], y: best[2], w }; const mute = m.loud ? false : m.tag ? low > 0.65 : covers(best) > 0; if (m.mute !== mute && (mute || m.mute !== undefined)) { m.mute = mute; m.name.style.visibility = m.mute ? 'hidden' : ''; }   // a crowded map keeps the strongest names, and no name lies under another storm's badge
       if (m.side !== best[0]) { for (const k of ['flip', 'below', 'above']) m.el.classList.toggle(k, k === best[0]); m.side = best[0]; }
     }
   }

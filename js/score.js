@@ -1,6 +1,7 @@
 /* score.js — points, ranks, streaks, and the daily schedule. */
 import { kt5, catIndex } from './sim/model.js';
-import { hash, rng } from './sim/deal.js';
+import { hash, rng, christen } from './sim/deal.js';
+import { DAYS } from './days.js';
 import { pad2 } from './sim/era5.js';
 
 export const PICK = 100, CALL = 50, NEAR = 25, RECON = 3, RECON_PTS = 15;
@@ -19,10 +20,9 @@ export const rankFor = (score, rounds) => RANKS.find(([k]) => score / maxScore(r
 
 export const todayUTC = (d = new Date()) => `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
 export const yesterday = (s) => todayUTC(new Date(Date.parse(s) - 864e5));
-/* Same three rounds for everyone on a UTC day: Atlantic, East Pacific, West
- * Pacific, with August, September and October shuffled between them. */
+/* Same three dates for everyone on a UTC day, one each for the Atlantic, East Pacific
+ * and West Pacific. The lists differ in length, so the trio does not come round again. */
 export function dailyRounds(date) {
-  const r = rng(hash(`seedstorm-v2-${date}`)), m = [8, 9, 10];
-  for (let i = 2; i > 0; i--) { const j = (r() * (i + 1)) | 0; [m[i], m[j]] = [m[j], m[i]]; }
-  return ['atl', 'epac', 'wpac'].map((basin, i) => ({ basin, month: m[i], seed: hash(`${date}#${i}`) }));
+  const n = Math.round(Date.parse(date) / 864e5), names = christen(rng(hash(`names-${date}`)), 3, null, 'R');
+  return ['atl', 'epac', 'wpac'].map((basin, i) => { const D = DAYS[basin].split(' '), d = D[n % D.length], yy = +d.slice(0, 2); return { basin, year: yy + (yy > 50 ? 1900 : 2000), month: +d.slice(2, 4), start: +d.slice(4) - 1, name: names[i] }; });
 }

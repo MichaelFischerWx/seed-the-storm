@@ -84,6 +84,16 @@ input[type=range]::-moz-range-thumb { width: 21px; height: 21px; border-radius: 
 /* The decision stays in reach when the panel has to scroll. */
 [data-screen=brief] .go { --p: 20px; position: sticky; bottom: calc(-1 * var(--p)); margin: -6px 0 calc(-1 * var(--p)); padding: 6px 0 var(--p); background: var(--panel); flex: none; }
 
+/* the daily: you against the rival, and the answer */
+.duel .storm:hover { background: var(--lift); } .duel .cols span:first-child { font-weight: 640; color: var(--text); font-size: 14px; } .duel .m i { visibility: visible; } .duel .who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aces { display: grid; gap: 6px; } .aces button { display: grid; grid-template-columns: 24px 118px minmax(0, 1fr) 46px; gap: 10px; align-items: center; min-height: 44px; padding: 0 12px 0 10px; border-radius: var(--r); background: var(--lift); text-align: left; } .aces button:hover { background: #1c3547; } .aces [aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--c); }
+.aces .nm { font-weight: 640; white-space: nowrap; display: flex; align-items: center; gap: 7px; overflow: hidden; } .aces em { font-style: normal; font-size: 12.5px; font-weight: 620; padding: 0 7px; border-radius: 9px; background: var(--c); text-shadow: 0 0 3px #0a1824; } .aces .bar { height: 10px; border-radius: 3px; background: #ffffff14; overflow: hidden; } .aces .bar i { display: block; height: 100%; border-radius: 3px; background: var(--c); animation: fill .9s cubic-bezier(.2, .8, .3, 1) both; } @keyframes fill { from { width: 0; } } .aces b { text-align: right; font-weight: 720; font-size: 17px; font-variant-numeric: tabular-nums; }
+.pickers.n3 { grid-template-columns: repeat(3, 1fr); } .pickers.n2 { grid-template-columns: repeat(2, 1fr); } .pickers:is(.n2, .n3) button { flex-wrap: wrap; align-content: center; gap: 1px 7px; padding: 4px 2px; } .pickers:is(.n2, .n3) em { display: block; flex-basis: 100%; text-align: center; font-style: normal; font-size: 12.5px; color: var(--mute); }
+
+.top.sum::before { display: none !important; } .m i[hidden] { display: none; }
+.go .why small { display: block; font-size: 12.5px; line-height: 1.2; color: var(--mute); font-weight: 560; }
+.whole { position: absolute; top: 8px; left: 10px; min-height: 40px; padding: 0 14px 0 11px; font-size: 14px; background: #0a1824e6; pointer-events: auto; z-index: 2; } .whole[hidden] { display: none; }
+
 /* map labels */
 #marks { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
 #marks > * { position: absolute; left: 0; top: 0; will-change: transform; transition: opacity .25s; }
@@ -105,7 +115,7 @@ input[type=range]::-moz-range-thumb { width: 21px; height: 21px; border-radius: 
 /* race */
 .lay { display: none !important; } .lay[aria-expanded=true] { background: var(--cloud); color: #0a1824; }
 [data-screen=race] #panel { background: none; padding: 0; overflow: hidden; }
-.lanes { flex: 1; display: grid; grid-auto-rows: 1fr; gap: 12px; } .lanes.n1 { grid-auto-rows: minmax(0, 230px); align-content: end; }
+.lanes { flex: 1; display: grid; grid-auto-rows: 1fr; gap: 12px; } .lanes:is(.n1, .n2) { grid-auto-rows: minmax(0, 230px); align-content: end; }
 .lane { position: relative; border-radius: 14px; box-shadow: inset 0 0 0 1px #ffffff2e; transition: box-shadow .3s; } .lane .win { position: absolute; inset: 0; border-radius: 14px; }
 .lane.mine { box-shadow: inset 0 0 0 3px var(--c); }
 .lane .cap { position: absolute; inset: 0 0 0 42%; padding: 14px 16px 16px 40px; display: flex; flex-direction: column; justify-content: center; gap: 3px; background: linear-gradient(90deg, #050f1900, #050f19d9 38%); border-radius: 0 14px 14px 0; }
@@ -201,6 +211,8 @@ body:has(#tools:not([hidden]) .legend:not([hidden])):is([data-screen=brief], [da
   /* Brief: the storm table turns on its side, one column per storm. */
   .lg { display: none; } .sm { display: inline; } [data-screen=brief] #panel { gap: 9px; } [data-screen=brief] .go { --p: calc(12px + var(--bot)); } [data-screen=brief] .head { gap: 1px; } [data-screen=brief] h2 { font-size: clamp(16px, 4.75vw, 22px); font-stretch: 104%; } [data-screen=brief] .sub { font-size: 13.5px; }
   .storms { grid-template-columns: auto repeat(4, minmax(0, 1fr)); gap: 5px; } .cols, .storm { display: grid; grid-template: 40px repeat(4, 18px) / minmax(0, 1fr); gap: 2px; padding: 7px 4px; align-items: center; } .cols { padding: 7px 4px 7px 0; font-size: 12.5px; white-space: nowrap; } .cols small { display: inline; font-size: 11px; margin-left: 3px; } .cols span:nth-child(4) { margin: 0; } .storm { justify-items: center; min-height: 0; } .storm .who { flex-direction: column; gap: 2px; } .storm .who b { font-size: 13px; line-height: 16px; font-stretch: 84%; } .storm .badge { width: 20px; height: 20px; font-size: 12px; box-shadow: none; } .storm .m { font-size: 13px; gap: 4px; }
+  .storms.duel { grid-template-columns: minmax(0, 1fr); } .duel .cols, .duel .storm { grid-template: auto / minmax(0, 1fr) 40px 54px 62px 62px; gap: 5px; padding: 0 8px; } .duel .cols small { display: block; margin: 0; } .duel .cols span:nth-child(4) { margin: 0; letter-spacing: -.01em; } .duel .storm { min-height: 38px; justify-items: start; } .duel .storm .who { flex-direction: row; gap: 7px; min-width: 0; max-width: 100%; } .duel .storm .who b { font-size: 14px; font-stretch: 100%; }
+  .aces { gap: 5px; } .aces button { min-height: 40px; grid-template-columns: 22px 108px minmax(0, 1fr) 44px; gap: 8px; } .aces .badge { width: 22px; height: 22px; font-size: 12px; } .aces .nm { font-size: 14.5px; }
   .call legend { margin-bottom: 5px; font-size: 15px; } .call button { min-height: 44px; } .dbl { padding: 0 12px; } .dbl span { font-size: 14px; } .recon { font-size: 14px; }
   .mk { --b: 24px; } .mk .badge { font-size: 13px; } .mk .nm { font-size: 13px; line-height: 20px; top: calc(var(--d) * -1 - 10px); padding: 0 7px; }
   body:has(#tools .legend:not([hidden])):is([data-screen=brief], [data-screen=plant]) .cue, body[data-screen=race]:has(#tools.all .legend:not([hidden])) .cue { translate: -50% -54px; }

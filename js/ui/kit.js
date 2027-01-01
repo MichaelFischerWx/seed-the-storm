@@ -9,7 +9,7 @@ export function el(html) { const t = document.createElement('template'); t.inner
 
 /* Four storm identities. Checked pairwise for deuteranopia, protanopia and
  * tritanopia against the panel colour, and never shown without their letter. */
-export const STORM = ['#29a3cf', '#89a200', '#f05290', '#8f54dc'];
+export const STORM = ['#29a3cf', '#89a200', '#f05290', '#8f54dc', '#b78600'];   // the fifth, gold, marks the best spot of the daily
 /* Saffir–Simpson ladder: TD, TS, Cat 1–5. Always beside the number it stands for. */
 export const CAT = ['#7d93a6', '#4fc3b0', '#f7e27a', '#f9b84b', '#f58a3c', '#ea4b3c', '#d93a9c'];
 export const catColor = (v) => CAT[catIndex(v)];
@@ -23,6 +23,8 @@ export const favor = { shear: (kt) => shearColor(kt), rh: (rh) => shearColor((76
 export const shearColor = ramp([[0, [0.02, 0.55, 0.56]], [10, [0.16, 0.7, 0.62]], [20, [0.86, 0.84, 0.72]], [30, [0.95, 0.45, 0.36]], [46, [0.62, 0.07, 0.35]]]);
 export const heatColor = ramp([[30, [0.08, 0.09, 0.3]], [75, [0.25, 0.14, 0.47]], [108, [0.62, 0.15, 0.45]], [132, [0.9, 0.33, 0.26]], [152, [0.98, 0.64, 0.22]], [176, [1, 0.94, 0.66]]]);
 export const airColor = ramp([[20, [0.5, 0.25, 0.1]], [40, [0.85, 0.62, 0.36]], [55, [0.9, 0.88, 0.78]], [70, [0.38, 0.68, 0.76]], [88, [0.05, 0.33, 0.56]]]);
+/* ACE on the daily's answer map, 0 to 1 of the day's best: one hue, dark to bright gold. */
+export const aceColor = ramp([[0, [0.24, 0.2, 0.13]], [0.35, [0.5, 0.36, 0.08]], [0.7, [0.87, 0.62, 0.1]], [1, [1, 0.94, 0.64]]]);
 export const gradient = (f, a, b) => `linear-gradient(90deg,${Array.from({ length: 13 }, (_, i) => f(a + ((b - a) * i) / 12)).join(',')})`;
 export const airWord = (rh) => (rh < 42 ? 'very dry' : rh < 55 ? 'dry' : rh < 68 ? 'fairly moist' : 'moist');
 export const shearWord = (kt) => (kt < 12 ? 'calm' : kt < 22 ? 'moderate' : kt < 30 ? 'strong' : 'hostile');

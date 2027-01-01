@@ -65,10 +65,11 @@ Tamarind Teak Thistle Thyme Tide Topaz Tulip Tundra Twilight Umber Umbra Upland 
 Walnut Walrus Whisper Willow Wisteria Wren Xenon Xylem Yarrow Yew Yonder Yucca Zenith Zephyr Zigzag Zinnia Zircon`.split(/\s+/);
 const ALIKE = { I: 'J', J: 'I', O: 'Q', Q: 'O', U: 'V', V: 'U', M: 'W', W: 'M' };             // badges that are hard to tell apart
 
-/* n names with different first letters, in alphabetical order like a real season's list. */
-function christen(r, n, used) {
+/* n names with different first letters, in alphabetical order like a real season's list.
+ * taken: a letter some other badge already wears. */
+export function christen(r, n, used, taken) {
   const by = {}, out = []; for (const x of NAMES) if (!used || !used.has(x)) (by[x[0]] = by[x[0]] || []).push(x);
-  let L = Object.keys(by);
+  let L = Object.keys(by).filter((k) => k !== taken);
   while (out.length < n) { const k = pick(r, L); out.push(pick(r, by[k])); L = L.filter((x) => x !== k && x !== ALIKE[k]); }
   return out.sort();
 }

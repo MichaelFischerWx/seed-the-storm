@@ -186,6 +186,19 @@ export function draw(seed, k) {
 }
 const ercWait = (seed, k) => ERC_WAIT[0] + (ERC_WAIT[1] - ERC_WAIT[0]) * draw(seed, k);
 
+/* Where the winds alone would carry a storm: [{ lat, lon }] every hour, for as long as it
+ * stays in the tropics. A lone storm's path does not depend on its strength, so this is
+ * the path integrate() gives, without saying how long the storm lasts. */
+export function drift(env, seed, hours = 120) {
+  const out = [{ hr: 0, lat: seed.lat, lon: seed.lon }]; let { lat, lon } = seed, d = null;
+  for (let hr = 0; hr < hours; hr++) {
+    if (env.atlantic && lat >= 6 && lat <= 28 && lon < pacCoast(lat)) break;
+    if (hr % TRACK_DT === 0) { const day = env.start + hr / 24, h = TRACK_DT / 2, a = motion(env, day, lat, lon), p = a && degPerHour(a, lat), b = p && motion(env, day + h / 24, lat + p[0] * h, lon + p[1] * h); d = b && degPerHour(b, lat + p[0] * h); }
+    if (!d || lat + d[0] > 58 || lat + d[0] < 0) break; lat += d[0]; lon += d[1]; out.push({ hr: hr + 1, lat, lon });
+  }
+  return out;
+}
+
 /* One storm being grown hour by hour. `rest`: the other storms on the same ocean. */
 class Run {
   constructor(env, seed, what) {

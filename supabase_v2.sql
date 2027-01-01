@@ -1,8 +1,9 @@
 -- Seed the Storm v2 leaderboard. Run once in the Supabase SQL editor of the
 -- project already used by supabase_setup.sql (it reuses norm_name() from there).
 --
--- The original `scores` table ranks ACE totals and stays untouched; v2 ranks
--- forecast points, so it gets its own table. Same security model: anyone may read
+-- The original `scores` table ranks ACE totals from the first version's model and stays
+-- untouched. v2 gets its own table, where `points` holds whole ACE on a daily board and
+-- forecast points on a season board. Same security model: anyone may read
 -- and insert, a row can be named exactly once, nothing else can be changed.
 
 create table if not exists public.forecasts (

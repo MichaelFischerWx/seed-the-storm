@@ -55,8 +55,9 @@ export async function shareStorm(stage, R, s) {
   const blob = await card(stage, { v: s.peakV, look: s.look, cast: s.cast, size: Math.max(0.85, Math.min(1.15, s.size || 1)) }, [{ t: s.name === 'Your storm' ? 'I grew this' : s.name, y: 270, s: 84, w: 800 }, { t: strength(s.peakV, R.basin.term), y: 330, s: 40 }, { t: `${v} kt in the ${R.basin.place || R.basin.name}`, y: 384, s: 32, w: 500, c: '#dbe7f0' }]);
   send(`${s.name} peaked at ${v} kt (${strength(s.peakV, R.basin.term)}) in the weather of ${d}. Watch it grow:`, stormLink(R, s), blob, `storm-${v}kt.png`);
 }
+/* D: mode, name, big (the score), title, sub, row (an emoji line), text, top. */
 export async function shareGame(stage, D) {
-  track('share', { kind: 'game', mode: D.mode }); const row = D.rows.map((r) => (r.hit ? '🎯' : r.near ? '🟡' : '🌀')).join('');
-  const blob = await card(stage, D.top && { v: D.top.s.peakV, look: D.top.s.look, cast: D.top.s.cast }, [{ t: `${D.score}`, y: 290, s: 150, w: 800 }, { t: D.title, y: 356, s: 42 }, { t: `${D.rows.filter((r) => r.hit).length} of ${D.rows.length} strongest storms called`, y: 408, s: 30, w: 500, c: '#dbe7f0' }]);
-  send(`Seed the Storm ${D.mode === 'daily' ? `daily ${D.date}` : D.label}\n${row}  ${D.score} points, ${D.title}`, page(), blob, `seed-the-storm-${D.score}.png`);
+  track('share', { kind: 'game', mode: D.mode });
+  const blob = await card(stage, D.top && { v: D.top.s.peakV, look: D.top.s.look, cast: D.top.s.cast }, [{ t: D.big, y: 290, s: 150, w: 800 }, { t: D.title, y: 356, s: 42 }, { t: D.sub, y: 408, s: 30, w: 500, c: '#dbe7f0' }]);
+  send(`Seed the Storm ${D.name}\n${D.row}${D.mode === 'daily' ? '\n' : '  '}${D.text}`, page(), blob, `seed-the-storm-${D.big}.png`);
 }

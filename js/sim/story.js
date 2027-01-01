@@ -105,11 +105,17 @@ export function whyShort(w, all) {
 
 /* Why the winner won, against the rest of the field. */
 export function whyWinner(w, all) {
-  const f = facts(w), rest = all.filter((s) => s !== w).map((s) => facts(s)), best = assets(f, rest, false), longest = rest.every((r) => r.pk < f.pk - 5);
+  const four = all.length === 4; const f = facts(w), rest = all.filter((s) => s !== w).map((s) => facts(s)), best = assets(f, rest, false), longest = rest.every((r) => r.pk < f.pk - 5);
   const water = kt5(w.peakV) > kt5(f.topMpi) ? `supports about ${kt5(f.topMpi)} kt in a normal year. It went past that, as about 1 in 75 real storms does` : `could support up to ${kt5(f.topMpi)} kt`;
-  const why = best.length ? `It had ${list(best)} of the four.` : longest ? `None of those was the best on the map, but it had the longest run before anything stopped it: ${(f.pk / 24).toFixed(1)} days.` : f.eased || f.upShear >= HOSTILE ? '' : 'None of those was the best on the map, but together they were the best combination.';
+  const why = best.length ? `It had ${list(best)} of the ${four ? 'four' : 'three'}.` : longest ? `None of those was the best ${four ? 'on the map' : 'of the three'}, but it had the longest run before anything stopped it: ${(f.pk / 24).toFixed(1)} days.` : f.eased || f.upShear >= HOSTILE ? '' : `None of those was the best ${four ? 'on the map' : 'of the three'}, but together they were the best combination.`;
   const turn = f.eased ? `The turning point: ${eased(f)}, and it gained ${Math.round(w.track[Math.min(f.pk, f.runHr + 48)].v - w.track[f.runHr].v)} kt in the next two days.` : f.upShear >= HOSTILE ? `That much shear stops most storms. ${f.upRh >= 62 ? 'Moist air kept its core from drying out.' : least(f, rest) ? 'The others had even more.' : ''}`.trim() : '';
-  return [`On the way to its peak, ${w.name} averaged ${Math.round(f.upShear)} kt of shear and ${Math.round(f.upRh)}% humidity, over water that ${water}.`, turn, why].filter(Boolean).join(' ');
+  return [`On the way to its peak, ${w.mid || w.name} averaged ${Math.round(f.upShear)} kt of shear and ${Math.round(f.upRh)}% humidity, over water that ${water}.`, turn, why].filter(Boolean).join(' ');
+}
+
+/* Where a storm's ACE came from: how long it lasted at each strength. */
+export function lived(s, term = 'hurricane') {
+  const days = (v) => s.track.filter((p) => kt5(p.v) >= v).length / 24, d = (x) => (x < 0.95 ? `${Math.max(1, Math.round(x * 24))} hours` : `${x.toFixed(1).replace('.0', '')} day${x < 1.05 ? '' : 's'}`), a = days(35), b = days(65), c = days(100);
+  return c >= 0.5 ? `${d(c)} at Category 3 or higher` : b >= 0.25 ? `${d(b)} as a ${term}` : a > 0 ? `${d(a)} as a tropical storm` : 'never a tropical storm';
 }
 
 /* Things worth interrupting the race for, in time order. */

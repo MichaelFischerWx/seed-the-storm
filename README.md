@@ -1,13 +1,44 @@
 # Seed the Storm
 
-A forecasting game about tropical cyclones. Four young storms are placed on a real
-ocean, on a real date. You read the wind shear, the humidity and the ocean, pick the one that will
-get the strongest, and call its peak category. Then you watch all four grow or fall
-apart, and find out why.
+A forecasting game about tropical cyclones, played in real past weather. You read the wind
+shear, the humidity and the ocean, and work out where a storm will grow the strongest.
+In the **daily** you plant your own storm anywhere on the ocean. In a **season** you pick
+the strongest of four. Either way you watch it play out, and find out why.
 
 Play it at <https://michaelfischerwx.github.io/seed-the-storm/>.
 
-## How a round works
+## The daily
+
+Three oceans (Atlantic, East Pacific, West Pacific), the same for everyone, new at 00 UTC.
+
+1. **Plant a storm** anywhere on warm, open ocean. A line shows where the winds will carry
+   it over the next week, and the look-ahead slider moves it along that line, with the
+   shear, humidity and ocean limit it will meet. Tap again to move it.
+2. **Race the rival**, which always starts at the spot that makes the most ACE in an
+   average August, September or October. It is climatology, so beating it is forecast skill.
+3. **See the answer.** The ocean fills with a dot for every spot, 1.5° apart, colored by the
+   ACE a storm from there would have made. Tap any dot to see its storm.
+
+The score is **ACE** (accumulated cyclone energy), totaled over the three storms. The game
+keeps your best total, including one from the first version of the game. Leaving midway is
+safe: a planted storm stays planted, so nobody can look at the answer and start over.
+
+On a random day, always planting in the same corner of the ocean beats reading the maps.
+So `migrate/pick_daily.mjs` grows a storm from every spot on 1,620 real dates and keeps
+522 on which that corner falls short. Share of the best possible ACE, on average:
+
+| On the chosen dates | Atlantic | East Pacific | West Pacific |
+|---|---|---|---|
+| The rival (usual spot) | 42% | 36% | 51% |
+| The best any one fixed spot can do | 47% | 63% | 63% |
+| A simple reader of the next five days | 71% | 65% | 80% |
+| A random spot | 17% | 25% | 27% |
+
+The reader beats the rival on every one of these dates, because that is one of the rules
+for choosing them. The lists differ in length, so the same three dates do not come round
+together again. Storms in the daily are grown alone, so they do not affect each other.
+
+## How a season round works
 
 1. **Read the weather.** Satellite, infrared, wind shear, humidity and ocean limit
    layers, steering winds, and a slider that runs the weather forward up to seven days. Three
@@ -22,14 +53,13 @@ Play it at <https://michaelfischerwx.github.io/seed-the-storm/>.
    regrows the storm with calm winds, moist air or no cold wake, a comparison with the
    real storms of that month, and the chance to plant your own storm in the same weather.
 
-Ways to play: a **daily** forecast (3 rounds, the same for everyone, new at 00 UTC), a
-**season** in the Atlantic, East Pacific, West Pacific or North Indian (6 rounds), or a
+Ways to play: the **daily**, a **season** in the Atlantic, East Pacific, West Pacific or North Indian (6 rounds), or a
 **world tour**. The **Storm Lab** is one storm, five sliders and six experiments,
 for learning what matters before you play. Its **Inside** view cuts the storm open and shows
 the air flowing in along the sea, up the eyewall and out at the top. **Field notes** are short lessons that unlock when you see the
 thing happen.
 
-| Scoring | Points |
+| Season scoring | Points |
 |---|---|
 | Strongest storm | 100 (up to 60 for coming close) |
 | Peak category | 50 exact, 25 one off |
@@ -55,6 +85,8 @@ It needs WebGL 2 and `DecompressionStream`: Chrome or Edge 80+, Firefox 113+, Sa
 |---|---|
 | `js/main.js` | Boot, home, shared links, About |
 | `js/game.js` | Brief, race, debrief, plant your own, summary |
+| `js/daily.js` | The daily: planting, the rival, the answer map, the ACE total |
+| `js/days.js` | Dates and rival spots for the daily, written by `migrate/pick_daily.mjs` |
 | `js/lab.js`, `js/notes.js` | Storm Lab, field notes |
 | `js/stage.js` | Camera, map gestures, tracks, wind particles, live storm windows |
 | `js/gfx/shaders.js` | The clouds, lighting, infrared and data layers (GLSL) |
@@ -67,6 +99,7 @@ It needs WebGL 2 and `DecompressionStream`: Chrome or Edge 80+, Firefox 113+, Sa
 | `js/sim/model.js` | Track and intensity model |
 | `js/sim/env.js` | Packs the weather for the GPU |
 | `js/sim/deal.js` | Basins, seasons, and choosing four storms worth arguing about |
+| `js/sim/survey.js` | Where a storm may be planted, and what every spot on the map would make |
 | `js/sim/story.js` | Explains a finished storm in words, from its numbers |
 | `js/score.js`, `js/share.js`, `js/leaderboard.js` | Points, links and picture cards, optional global board |
 | `styles.css` | Layout per screen, driven by `body[data-screen]` |
@@ -258,9 +291,9 @@ set to save data keep the world picture.
 
 Without it, scores stay on the device. To turn on the global board, run
 [`supabase_setup.sql`](supabase_setup.sql) and then [`supabase_v2.sql`](supabase_v2.sql) in
-the Supabase SQL editor; the URL and publishable key are in `index.html`. Version 2 ranks
-forecast points in its own table, `forecasts`. The original `scores` table of ACE totals is
-left as it was. The board is always off on `localhost`.
+the Supabase SQL editor; the URL and publishable key are in `index.html`. Version 2 keeps
+its boards in its own table, `forecasts`: ACE to the nearest whole number for each daily,
+points for each season. The original `scores` table of ACE totals is left as it was. The board is always off on `localhost`.
 
 ## Credits
 

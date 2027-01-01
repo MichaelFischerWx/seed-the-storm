@@ -1,7 +1,8 @@
 /* leaderboard.js — optional global board on Supabase (PostgREST).
  *
- * Talks to the v2 table `forecasts` (supabase_v2.sql), because skill points are
- * not comparable with the ACE totals the original `scores` table holds. If the
+ * Talks to the v2 table `forecasts` (supabase_v2.sql), because its season
+ * points, and the new model's ACE, are not comparable with the totals the original `scores`
+ * table holds. Daily boards rank ACE to the nearest whole number. If the
  * project is not configured, or the table does not exist yet, every call
  * resolves to "nothing" and the game simply keeps scores on the device.
  */

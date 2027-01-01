@@ -32,6 +32,8 @@ export const NOTES = [
     b: 'Category 5 means sustained winds of at least 137 kt (157 mph). Only a small fraction of tropical storms ever get there. Everything has to line up: very warm water, almost no shear, moist air, and enough days before land gets in the way.' },
   { id: 'ace', t: 'Strongest is not longest', how: 'See a weaker storm produce the most energy', look: { v: 80, shear: 12 },
     b: 'Accumulated Cyclone Energy (ACE) adds up the square of a storm’s peak wind every six hours for as long as it is at least a tropical storm. A long-lived Category 2 can out-score a Category 4 that flares for a day, so scientists use ACE to compare whole seasons.' },
+  { id: 'skill', t: 'What counts as skill', how: 'Beat the rival in a daily forecast', look: { v: 110, shear: 7 },
+    b: 'A forecast can sound good and still tell you nothing new. So forecasters compare theirs with climatology: what happens in an average year. Only what beats that counts as skill. In the daily, the rival is climatology. It starts at the spot that does best on average, whatever the weather.' },
   { id: 'names', t: 'Hurricane, typhoon, cyclone', how: 'Play a round outside the Atlantic', look: { v: 125, shear: 6 },
     b: 'They are the same kind of storm. It is a hurricane in the Atlantic and eastern Pacific, a typhoon in the western North Pacific, and a cyclone in the Indian Ocean and South Pacific. The western North Pacific is the busiest basin on Earth.' },
   { id: 'monsoon', t: 'A season with a gap', how: 'Play a North Indian round', look: { v: 90, shear: 22 },
