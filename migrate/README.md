@@ -1,3 +1,8 @@
+> **Not needed any more.** The game now serves its own pack from `data/`, so none of the
+> steps below are required. They describe the original per-tile layout and the
+> `SEEDSTORM_DATA` keys of version 1. To host `data/` elsewhere today, copy the folder as it
+> is and set `window.SEEDSTORM_DATA = { base: 'https://…' }`. Kept for reference.
+
 # Migrating the ERA5 data to Cloudflare R2 (zero egress)
 
 This moves the ~2.5 GB of ERA5 tiles the game reads off GCS (which charges
